@@ -96,7 +96,7 @@ Manager (`OHOS::Global::Resource::ResourceManager::GetRawFileFromHap`) или
    вида), `RegisterArkJSfunction`, `SetNWebJavaScriptResultCallBack`,
    `SetNWebHandler`, `GetPreference`, `ContentHeight`, `Resize`, `OnPause`/`OnContinue`,
    `OnFocus`/`OnBlur`, касания, мышь, клавиши, `GetWebId` — остальное
-   заглушки (~220 из 239).
+   заглушки (~135 из 155).
 3. `NWebPreference`: хранить все значения, применять 6 перечисленных.
 4. `NWebHandler` вызывать: `OnPageLoadBegin`, `OnPageLoadEnd`,
    `OnLoadingProgress`, `OnScroll`, `OnPageTitle`.
