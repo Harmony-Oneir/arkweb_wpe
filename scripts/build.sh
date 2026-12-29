@@ -84,13 +84,15 @@ fi
 
 say "ninja (-j$JOBS)"
 set +e
-ninja -C "$B/obj" -j"$JOBS" 2>&1 | tee "$LOGS/ninja.log" | grep -E "error|FAILED|^\[[0-9]+/[0-9]+\] Linking"
+ninja -C "$B/obj" -j"$JOBS" 2>&1 | tee "$LOGS/ninja.log" | grep -E "FAILED|error:|^\[[0-9]+/[0-9]+\] Linking"
 rc=${PIPESTATUS[0]}
 set -e
 [ "$rc" -eq 0 ] || die "сборка не прошла, журнал: build/logs/ninja.log"
 
 llvm-strip -o "$B/out/libarkweb_engine.so" "$B/obj/libarkweb_engine.so"
 llvm-strip -o "$B/out/arkweb_probe" "$B/obj/arkweb_probe"
+mkdir -p "$B/out/probe"
+llvm-strip -o "$B/out/probe/libarkweb_core_loader_glue.z.so" "$B/obj/libarkweb_core_loader_glue.z.so"
 
 say "готово"
 ls -l "$B/out"

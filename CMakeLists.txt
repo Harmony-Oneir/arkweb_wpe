@@ -3,7 +3,7 @@
 # glue «webcore» и заглушки в build/gen.
 
 cmake_minimum_required(VERSION 3.20)
-project(arkweb_wpe CXX)
+project(arkweb_wpe C CXX)
 
 set(GEN "" CACHE PATH "build/gen: порождённые glue и заглушки")
 set(CXX18 "" CACHE PATH "stage/libcxx18 из oneir-wpe")
@@ -61,3 +61,9 @@ add_executable(arkweb_probe tools/probe.cpp)
 target_include_directories(arkweb_probe PRIVATE ${GLUE_INCLUDES})
 target_compile_options(arkweb_probe PRIVATE ${GLUE_FLAGS})
 target_link_libraries(arkweb_probe PRIVATE ${STATIC_CXX})
+
+# Пустая libarkweb_core_loader_glue.z.so — подкладка для arkweb_probe
+# (см. tools/fake_loader_glue.c). На устройство в систему не идёт.
+add_library(fake_loader_glue SHARED tools/fake_loader_glue.c)
+set_target_properties(fake_loader_glue PROPERTIES
+    OUTPUT_NAME arkweb_core_loader_glue.z NO_SONAME OFF)

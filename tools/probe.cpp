@@ -24,6 +24,8 @@ static int fail(const char* what)
 
 int main(int argc, char** argv)
 {
+    // Без буфера: если библиотека упадёт, напечатанное до падения не пропадёт.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     const char* path = argc > 1 ? argv[1] : "libarkweb_engine.so";
 
     void* lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);

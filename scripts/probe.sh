@@ -32,10 +32,12 @@ say "стенд $HDC_TARGET"
 h shell "rm -rf $D; mkdir -p $D" >/dev/null
 h file send "$OUT/libarkweb_engine.so" "$D/libarkweb_engine.so" >/dev/null
 h file send "$OUT/arkweb_probe" "$D/arkweb_probe" >/dev/null
+# пустышка вместо системной glue «webview» (tools/fake_loader_glue.c)
+h file send "$OUT/probe/libarkweb_core_loader_glue.z.so" "$D/libarkweb_core_loader_glue.z.so" >/dev/null
 h shell "chmod 755 $D/arkweb_probe"
 
 say "arkweb_probe"
-h shell "$D/arkweb_probe $D/libarkweb_engine.so"
+h shell "LD_LIBRARY_PATH=$D $D/arkweb_probe $D/libarkweb_engine.so"
 
 say "журнал движка (hilog, ArkWebWPE)"
 h shell "hilog -x | grep ArkWebWPE | tail -40" || echo "(пусто)"
