@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
-# Проверка на стенде. Выполняется СНАРУЖИ контейнера: ./build.sh probe
+# Проверка libarkweb_engine.so на стенде без приложения.
+# Запускается на машине сборки, откуда виден стенд:
+#   oneir/arkweb_wpe/scripts/probe.sh
 #
-# Кладёт libarkweb_engine.so и arkweb_probe во временный каталог на
-# стенде, запускает и показывает журнал движка. В /system ничего не пишет.
+# Берёт собранное деревом (группа //oneir/arkweb_wpe:arkweb_wpe), кладёт
+# во временный каталог на стенде, запускает arkweb_probe и показывает
+# журнал движка. В /system ничего не пишет.
+#
+# Нужна системная сторона ArkWeb на стенде: glue «webcore» загружает
+# libarkweb_core_loader_glue.z.so и без неё падает (CHECK).
+#
+# hdc и адрес стенда — из oneir-wpe/config.sh (WPE=…, по умолчанию
+# /mnt/ohos/oneir-wpe); дерево — TREE=…, по умолчанию /mnt/ohos/OpenHarmont7.
 
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")/.." && pwd)
 WPE=${WPE:-/mnt/ohos/oneir-wpe}
 . "$WPE/config.sh"
 
 die() { printf '\033[1;31mОШИБКА: %s\033[0m\n' "$*" >&2; exit 1; }
 say() { printf '\033[1;36m==> %s\033[0m\n' "$*"; }
 
-OUT=$HERE/build/out
-[ -f "$OUT/libarkweb_engine.so" ] || die "нет build/out/libarkweb_engine.so — сначала ./build.sh"
+OUT=$TREE/out/oneir/oneir/arkweb_wpe
+[ -f "$OUT/libarkweb_engine.so" ] || die "нет $OUT/libarkweb_engine.so — соберите группу //oneir/arkweb_wpe:arkweb_wpe"
 
-# hdc из дерева и его библиотеки — как в oneir-wpe (пути от TREE).
 case "$HDC" in /*) ;; */*) HDC=$TREE/$HDC ;; esac
 command -v "$HDC" >/dev/null || die "нет hdc: $HDC"
 HDC_LIBS=""
@@ -32,12 +39,10 @@ say "стенд $HDC_TARGET"
 h shell "rm -rf $D; mkdir -p $D" >/dev/null
 h file send "$OUT/libarkweb_engine.so" "$D/libarkweb_engine.so" >/dev/null
 h file send "$OUT/arkweb_probe" "$D/arkweb_probe" >/dev/null
-# пустышка вместо системной glue «webview» (tools/fake_loader_glue.c)
-h file send "$OUT/probe/libarkweb_core_loader_glue.z.so" "$D/libarkweb_core_loader_glue.z.so" >/dev/null
 h shell "chmod 755 $D/arkweb_probe"
 
 say "arkweb_probe"
-h shell "LD_LIBRARY_PATH=$D $D/arkweb_probe $D/libarkweb_engine.so"
+h shell "$D/arkweb_probe $D/libarkweb_engine.so"
 
 say "журнал движка (hilog, ArkWebWPE)"
 h shell "hilog -x | grep ArkWebWPE | tail -40" || echo "(пусто)"

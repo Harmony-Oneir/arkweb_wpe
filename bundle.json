@@ -1,0 +1,34 @@
+{
+  "name": "@oneir/arkweb_wpe",
+  "description": "Движок ArkWeb (libarkweb_engine.so) для OpenHarmony x86_64 на основе WPE WebKit",
+  "version": "0.1",
+  "license": "Apache License 2.0",
+  "segment": {
+    "destPath": "oneir/arkweb_wpe"
+  },
+  "component": {
+    "name": "arkweb_wpe",
+    "subsystem": "oneir",
+    "syscap": [],
+    "features": [],
+    "adapted_system_type": [
+      "standard"
+    ],
+    "rom": "",
+    "ram": "",
+    "deps": {
+      "components": [
+        "hilog",
+        "webview"
+      ],
+      "third_party": []
+    },
+    "build": {
+      "sub_component": [
+        "//oneir/arkweb_wpe:arkweb_wpe"
+      ],
+      "inner_kits": [],
+      "test": []
+    }
+  }
+}

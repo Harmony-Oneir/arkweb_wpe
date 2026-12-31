@@ -51,10 +51,10 @@
 `NWebEngine`, `NWeb` и остальные реализуются здесь поверх публичного
 интерфейса WPE WebKit. Сам WPE WebKit не меняется.
 
-Граница проходит по C-функциям, поэтому движок может быть собран своим
-компилятором и со своей libc++ (clang 18, libc++ 18 из `oneir-wpe`), а
-система — компилятором OpenHarmony (clang 15). Chromium в ArkWebCore
-устроен так же.
+Граница проходит по C-функциям. Поэтому сам движок собирается деревом,
+а WPE WebKit под ним может быть собран своим компилятором и со своей
+libc++ (clang 18, libc++ 18 из `oneir-wpe`) — с ним движок общается через
+C-интерфейс WPE.
 
 ## Где движок ищется
 
@@ -67,59 +67,68 @@
 ## Устройство репозитория
 
 ```
-build.sh               точка входа: сборка и проверка на стенде
-CMakeLists.txt         libarkweb_engine.so и проверка arkweb_probe
-scripts/build.sh       сборка в контейнере oneir-wpe
-scripts/probe.sh       проверка на стенде через hdc
+BUILD.gn               сборка деревом oneir: группа //oneir/arkweb_wpe:arkweb_wpe
+bundle.json            компонент arkweb_wpe подсистемы oneir
 src/engine.cpp         наши NWebEngine, NWeb, NWebPreference
 src/stub_log.h         журнал (hilog, метка ArkWebWPE)
 src/shim/base/         замены base/check.h и base/logging.h из Chromium
+tools/gen_glue.py      порождение glue «webcore» и заглушек (при gn gen)
 tools/gen_stubs.py     заглушки интерфейсов из заголовков дерева
-tools/probe.cpp        проверка библиотеки без системной стороны ArkWeb
+tools/probe.cpp        проверка библиотеки на стенде без приложения
+scripts/probe.sh       запуск проверки через hdc
 docs/architecture.md   как ArkWeb находит и загружает движок, процессы, вывод
 docs/interfaces.md     что реализовать: интерфейсы, число методов, на что ложится в WPE
 docs/notes-minimum.md  что на самом деле нужно заметкам — набор для первой версии
-build/                 всё порождённое (не в git)
 ```
 
 ## Сборка
 
-Нужен собранный `oneir-wpe` (образ, `./wpe.sh toolchain`, `./wpe.sh libcxx`)
-и дерево oneir. Пути берутся из `oneir-wpe/config.sh`; где лежит сам
-oneir-wpe — переменная `WPE` (по умолчанию `/mnt/ohos/oneir-wpe`).
+Репозиторий лежит в дереве oneir как `oneir/arkweb_wpe` и собирается им же:
+в `oneir/BUILD.gn` —
 
-```sh
-./build.sh          # → build/out/libarkweb_engine.so, build/out/arkweb_probe
-./build.sh probe    # загрузить на стенд и проверить вызовы через glue
-FRESH=1 ./build.sh  # заново породить glue из дерева
+```gn
+group("arkweb_wpe") {
+  deps = [ "//oneir/arkweb_wpe:arkweb_wpe" ]
+}
 ```
+
+Результат: `out/oneir/oneir/arkweb_wpe/libarkweb_engine.so` и
+`arkweb_probe`. В `/system` движок не ставится (`install_enable = false`):
+его место — пакет `ArkWebCore.hap`, `libs/x86_64/libarkweb_engine.so`.
 
 Что происходит:
 
-1. **glue «webcore»** копируется из
-   `base/web/webview/ohos_interface/ohos_glue` дерева, и `translator.py`
-   порождает к нему cpptoc/ctocpp/capi — так же, как `prepare.sh develop`
-   у Huawei для поставщика движка (`build/gen/glue`).
-2. **Заглушки.** `tools/gen_stubs.py` читает заголовки `ohos_nweb/*.h`
-   дерева и для каждого интерфейса пишет класс `<Имя>Stub`, где все
+1. **При gn gen** `tools/gen_glue.py` (через `exec_script`) копирует glue
+   «webcore» из `base/web/webview/ohos_interface/ohos_glue`, и
+   `translator.py` порождает к нему cpptoc/ctocpp/capi — так же, как
+   `prepare.sh develop` у Huawei для поставщика движка. Там же
+   `tools/gen_stubs.py` пишет заглушки. Всё — в
+   `out/oneir/gen/oneir/arkweb_wpe/gen`; неизменённые файлы не
+   переписываются, так что ninja пересобирает только нужное.
+2. **Заглушки.** Для каждого интерфейса — класс `<Имя>Stub`, где все
    обязательные методы есть: пишут в журнал своё имя (один раз) и
    возвращают пустое значение. Наши классы наследуются от заглушек и
    переопределяют только сделанное. Изменился интерфейс в дереве —
-   новый метод сам появится заглушкой, сборка не сломается.
-3. **cmake + ninja** цепочкой oneir-wpe: clang 18, libc++ 18 —
-   статически и скрыто внутри библиотеки. Наружу видны только C-функции
-   glue (`ark_web_engine_get_instance_static`,
-   `ark_web_nweb_webcore_check_func_static`); из внешних зависимостей —
-   только `libc.so` и `libhilog_ndk.z.so`.
+   новый метод сам появится заглушкой.
+3. **Компилятор и libc++ — дерева** (clang и libc++ OpenHarmony), как у
+   всей системы. Наружу видны только C-функции glue
+   (`ark_web_engine_get_instance_static`,
+   `ark_web_nweb_webcore_check_func_static`).
 
-Журнал движка на стенде: `hilog -x | grep ArkWebWPE`.
+WPE WebKit собирается отдельно (`oneir-wpe`, clang 18 и своя libc++ 18) и
+будет подключён через свой C-интерфейс: libc++ OpenHarmony живёт в
+пространстве имён `std::__h`, наша — в `std::__1`, в одном процессе они не
+сталкиваются.
+
+Проверка на стенде (нужна системная сторона ArkWeb):
+`scripts/probe.sh`. Журнал движка: `hilog -x | grep ArkWebWPE`.
 
 ## Порядок работы
 
 1. Описание устройства и интерфейсов — `docs/`. ✓
 2. Какие вызовы `Web` и `@ohos.web.webview` делают заметки — `docs/notes-minimum.md`. ✓
 3. Сборка пустой `libarkweb_engine.so`: glue «webcore» + заглушки. ✓
-   Проверка на стенде без системной стороны — `./build.sh probe`.
+   Сборка — группой дерева oneir (`BUILD.gn`).
 3а. Системная сторона ArkWeb в образе oneir; ArkWeb находит и загружает
    наш движок (видно в hilog). ← следующий
 4. `NWebEngine::CreateNWeb` → `WebKitWebView`, загрузка адреса, события
@@ -131,7 +140,7 @@ FRESH=1 ./build.sh  # заново породить glue из дерева
 
 ## Зависит от
 
-- `oneir-wpe` — WPE WebKit и его зависимости (`stage/root/system`), цепочка
-  сборки (clang 18, libc++ 18, sysroot), EGL через Mesa zink.
+- `oneir-wpe` — WPE WebKit и его зависимости (`stage/root/system`), EGL
+  через Mesa zink (подключается позже).
 - Дерево oneir — заголовки `ohos_interface` и исходники glue из
   `base/web/webview`; системная сторона ArkWeb в образе.

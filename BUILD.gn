@@ -1,0 +1,101 @@
+# arkweb_wpe — движок ArkWeb (libarkweb_engine.so) на WPE WebKit.
+# Собирается деревом oneir: группа //oneir/arkweb_wpe:arkweb_wpe.
+
+import("//build/ohos.gni")
+
+_iface = "//base/web/webview/ohos_interface"
+_gen = "$target_gen_dir/gen"
+
+# Интерфейсы, для которых порождаются заглушки (tools/gen_stubs.py).
+_stub_classes = [
+  "NWebEngine:nweb_engine.h",
+  "NWeb:nweb.h",
+  "NWebPreference:nweb_preference.h",
+]
+
+# glue «webcore», заголовки интерфейсов и заглушки порождаются при gn gen:
+# имена файлов glue зависят от заголовков дерева, и заранее их не перечислить.
+# Скрипт печатает пути .cpp glue.
+_glue_sources = exec_script("tools/gen_glue.py",
+                            [
+                                  "--iface",
+                                  rebase_path(_iface, root_build_dir),
+                                  "--clang-format",
+                                  rebase_path(
+                                      "//prebuilts/clang/ohos/linux-x86_64/llvm/bin/clang-format",
+                                      root_build_dir),
+                                  "--out",
+                                  rebase_path(_gen, root_build_dir),
+                                  "--stubs",
+                                ] + _stub_classes,
+                            "list lines",
+                            [
+                              "tools/gen_glue.py",
+                              "tools/gen_stubs.py",
+                              "$_iface/include/ohos_nweb/nweb.h",
+                              "$_iface/include/ohos_nweb/nweb_engine.h",
+                              "$_iface/include/ohos_nweb/nweb_preference.h",
+                              "$_iface/ohos_glue/scripts/translator.py",
+                            ])
+
+config("arkweb_glue_config") {
+  include_dirs = [
+    "$_gen/glue",  # "base/...", "ohos_nweb/..."
+    "$_gen/nweb_root",  # "include/nweb.h"
+    "src/shim",  # base/check.h, base/logging.h вместо Chromium
+    "src",
+  ]
+
+  # OHOS_NWEB не задаём: с ним классы NWeb* стали бы видимы снаружи и
+  # столкнулись бы с теми же классами системной стороны в процессе.
+  defines = [ "OHOS_WEBCORE_GLUE" ]
+
+  # Заголовки интерфейсов сами не подключают <climits>, <cstdint>,
+  # <cstring>, <vector>; DRAG_OPERATION_EVERY = UINT_MAX не влезает в
+  # unsigned char — у Huawei это гасит -Wno-c++11-narrowing.
+  cflags_cc = [
+    "-includeclimits",
+    "-includecstdint",
+    "-includecstring",
+    "-includevector",
+    "-Wno-c++11-narrowing",
+    "-Wno-unused-parameter",
+  ]
+}
+
+# Сам движок. Идёт не в /system, а в пакет ArkWebCore.hap
+# (libs/x86_64/libarkweb_engine.so), поэтому install_enable = false.
+ohos_shared_library("arkweb_engine") {
+  output_name = "arkweb_engine"
+  output_extension = "so"
+  sources = _glue_sources + [ "src/engine.cpp" ]
+  include_dirs = [ "$_gen/stubs" ]
+  configs = [ ":arkweb_glue_config" ]
+
+  # Наружу — только C-функции glue (ARK_WEB_EXPORT).
+  cflags_cc = [
+    "-fvisibility=hidden",
+    "-fvisibility-inlines-hidden",
+  ]
+  defines = [ "ARKWEB_HILOG_INNER" ]
+  external_deps = [ "hilog:libhilog" ]
+  install_enable = false
+  part_name = "arkweb_wpe"
+  subsystem_name = "oneir"
+}
+
+# Проверка библиотеки на стенде без приложения (scripts/probe.sh).
+ohos_executable("arkweb_probe") {
+  sources = [ "tools/probe.cpp" ]
+  configs = [ ":arkweb_glue_config" ]
+  install_enable = false
+  part_name = "arkweb_wpe"
+  subsystem_name = "oneir"
+}
+
+group("arkweb_wpe") {
+  deps = [
+    ":arkweb_engine",
+    ":arkweb_probe",
+  ]
+}

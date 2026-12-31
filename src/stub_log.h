@@ -6,7 +6,15 @@
 #include <set>
 #include <string>
 
-#if defined(__OHOS__)
+#if defined(ARKWEB_HILOG_INNER)
+// Сборка деревом (BUILD.gn): внутренний интерфейс hilog из дерева.
+#include "hilog/log_c.h"
+#define ARKWEB_LOG(level, fmt, ...) \
+    HiLogPrint(LOG_CORE, level, 0xD004510, "ArkWebWPE", fmt, ##__VA_ARGS__)
+#define ARKWEB_LOGI(fmt, ...) ARKWEB_LOG(LOG_INFO, fmt, ##__VA_ARGS__)
+#define ARKWEB_LOGW(fmt, ...) ARKWEB_LOG(LOG_WARN, fmt, ##__VA_ARGS__)
+#define ARKWEB_LOGE(fmt, ...) ARKWEB_LOG(LOG_ERROR, fmt, ##__VA_ARGS__)
+#elif defined(__OHOS__)
 #include <hilog/log.h>
 #define ARKWEB_LOG(level, fmt, ...) \
     OH_LOG_Print(LOG_APP, level, 0xA5E0, "ArkWebWPE", fmt, ##__VA_ARGS__)
