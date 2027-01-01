@@ -22,6 +22,8 @@ void ark_wpe_reset_input(ArkWpe *);
 void ark_wpe_set_javascript(ArkWpe *, int enabled);
 void ark_wpe_set_user_agent(ArkWpe *, const char *user_agent);
 const char *ark_wpe_get_user_agent(ArkWpe *);
+typedef void (*ArkWpeJsResult)(void *data, const char *json, const char *error);
+void ark_wpe_execute_javascript(ArkWpe *, const char *code, ArkWpeJsResult, void *data);
 void ark_wpe_reload(ArkWpe *);
 int ark_wpe_can_go_back(ArkWpe *);
 void ark_wpe_go_back(ArkWpe *);

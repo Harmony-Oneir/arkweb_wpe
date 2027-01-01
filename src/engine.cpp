@@ -12,6 +12,8 @@
 
 #include "nweb_stubs.h"
 #include "include/nweb_handler.h"
+#include "include/nweb_value_callback.h"
+#include "include/nweb_web_message.h"
 #include "wpe_adapter.h"
 
 namespace OHOS::NWeb {
@@ -181,6 +183,34 @@ public:
         handler_ = handler;
     }
 
+    void ExecuteJavaScript(const std::string& code) override
+    {
+        ark_wpe_execute_javascript(wpe_, code.c_str(), nullptr, nullptr);
+    }
+
+    void ExecuteJavaScript(const std::string& code, std::shared_ptr<NWebMessageValueCallback> callback, bool) override
+    {
+        if (!callback) {
+            ExecuteJavaScript(code);
+            return;
+        }
+        using Callback = std::shared_ptr<NWebMessageValueCallback>;
+        auto* request = new Callback(std::move(callback));
+        ark_wpe_execute_javascript(wpe_, code.c_str(), [](void* data, const char* json, const char* error) {
+            std::unique_ptr<Callback> callback(static_cast<Callback*>(data));
+            if (error) {
+                auto message = std::make_shared<NWebMessage>(NWebValue::Type::ERROR);
+                message->SetErrName("JavaScriptError");
+                message->SetErrMsg(error);
+                (*callback)->OnReceiveValue(message);
+            } else {
+                auto message = std::make_shared<NWebMessage>(NWebValue::Type::STRING);
+                message->SetString(json ? json : "null");
+                (*callback)->OnReceiveValue(message);
+            }
+        }, request);
+    }
+
     void Reload() override { ark_wpe_reload(wpe_); }
     void OnNavigateBack() override { NavigateBack(); }
     void NavigateBack() override { ark_wpe_go_back(wpe_); }
@@ -211,6 +241,30 @@ private:
 
 class Engine : public NWebEngineStub {
 public:
+    std::shared_ptr<NWebDataBase> GetDataBase() override
+    {
+        static auto manager = std::make_shared<NWebDataBaseStub>();
+        return manager;
+    }
+
+    std::shared_ptr<NWebWebStorage> GetWebStorage() override
+    {
+        static auto manager = std::make_shared<NWebWebStorageStub>();
+        return manager;
+    }
+
+    std::shared_ptr<NWebCookieManager> GetCookieManager() override
+    {
+        static auto manager = std::make_shared<NWebCookieManagerStub>();
+        return manager;
+    }
+
+    std::shared_ptr<NWebDownloadManager> GetDownloadManager() override
+    {
+        static auto manager = std::make_shared<NWebDownloadManagerStub>();
+        return manager;
+    }
+
     std::shared_ptr<NWeb> CreateNWeb(std::shared_ptr<NWebCreateInfo> info) override
     {
         unsigned int id = ++lastId_;

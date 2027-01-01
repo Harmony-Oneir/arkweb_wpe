@@ -15,6 +15,10 @@ _stub_classes = [
   "NWebEngine:nweb_engine.h",
   "NWeb:nweb.h",
   "NWebPreference:nweb_preference.h",
+  "NWebDataBase:nweb_data_base.h",
+  "NWebWebStorage:nweb_web_storage.h",
+  "NWebCookieManager:nweb_cookie_manager.h",
+  "NWebDownloadManager:nweb_download_manager.h",
 ]
 
 # 1. Явное правило генерации (вместо exec_script)
@@ -28,6 +32,10 @@ action("gen_glue_action") {
     "$_iface/include/ohos_nweb/nweb.h",
     "$_iface/include/ohos_nweb/nweb_engine.h",
     "$_iface/include/ohos_nweb/nweb_preference.h",
+    "$_iface/include/ohos_nweb/nweb_data_base.h",
+    "$_iface/include/ohos_nweb/nweb_web_storage.h",
+    "$_iface/include/ohos_nweb/nweb_cookie_manager.h",
+    "$_iface/include/ohos_nweb/nweb_download_manager.h",
     "$_iface/ohos_glue/scripts/translator.py",
   ]
   

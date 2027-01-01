@@ -1,6 +1,7 @@
 #include "wpe_adapter.h"
 #include <wpe/webkit.h>
 #include <wpe/wpe-platform.h>
+#include <jsc/jsc.h>
 #include <wpe/headless/wpe-headless.h>
 #include <limits.h>
 #include <string.h>
@@ -476,6 +477,43 @@ const char *ark_wpe_get_user_agent(ArkWpe *a)
         return NULL;
     WebKitSettings *settings = webkit_web_view_get_settings(a->web);
     return settings ? webkit_settings_get_user_agent(settings) : NULL;
+}
+
+typedef struct {
+    ArkWpeJsResult callback;
+    void *data;
+} ArkWpeJsRequest;
+
+static void javascript_finished(GObject *source, GAsyncResult *result, gpointer data)
+{
+    ArkWpeJsRequest *request = data;
+    GError *error = NULL;
+    JSCValue *value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), result, &error);
+    if (request->callback) {
+        gchar *json = NULL;
+        if (value)
+            json = jsc_value_is_undefined(value) ? g_strdup("null") : jsc_value_to_json(value, 0);
+        request->callback(request->data, json,
+            error ? error->message : (json ? NULL : "JavaScript result cannot be serialized as JSON"));
+        g_free(json);
+    }
+    if (value)
+        g_object_unref(value);
+    g_clear_error(&error);
+    g_free(request);
+}
+
+void ark_wpe_execute_javascript(ArkWpe *a, const char *code, ArkWpeJsResult callback, void *data)
+{
+    if (!a || !code) {
+        if (callback)
+            callback(data, NULL, "Web view unavailable");
+        return;
+    }
+    ArkWpeJsRequest *request = g_new(ArkWpeJsRequest, 1);
+    request->callback = callback;
+    request->data = data;
+    webkit_web_view_evaluate_javascript(a->web, code, -1, NULL, NULL, NULL, javascript_finished, request);
 }
 
 void ark_wpe_reload(ArkWpe *a)
