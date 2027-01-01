@@ -451,6 +451,23 @@ void ark_wpe_reset_input(ArkWpe *a)
     a->caps_lock = FALSE;
 }
 
+void ark_wpe_reload(ArkWpe *a)
+{
+    if (a)
+        webkit_web_view_reload(a->web);
+}
+
+int ark_wpe_can_go_back(ArkWpe *a)
+{
+    return a && webkit_web_view_can_go_back(a->web);
+}
+
+void ark_wpe_go_back(ArkWpe *a)
+{
+    if (a && webkit_web_view_can_go_back(a->web))
+        webkit_web_view_go_back(a->web);
+}
+
 void ark_wpe_load(ArkWpe *a, const char *uri)
 {
     if (a && uri)

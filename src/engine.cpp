@@ -149,6 +149,11 @@ public:
         handler_ = handler;
     }
 
+    void Reload() override { ark_wpe_reload(wpe_); }
+    void OnNavigateBack() override { NavigateBack(); }
+    void NavigateBack() override { ark_wpe_go_back(wpe_); }
+    bool IsNavigatebackwardAllowed() override { return ark_wpe_can_go_back(wpe_) != 0; }
+
     int Load(const std::string& url) override
     {
         if (!wpe_) {
