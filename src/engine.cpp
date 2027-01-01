@@ -36,17 +36,17 @@ private:
     std::string userAgent_;
 };
 
-class Web : public NWebStub, public std::enable_shared_from_this<Web> {
+class Web : public NWebStub {
 public:
     explicit Web(unsigned int id, std::function<void(unsigned int)> onDestroy)
-        : id_(id), preference_(std::make_shared<Preference>()), onDestroy_(std::move(onDestroy)) {}
+        : id_(id), onDestroy_(std::move(onDestroy)), preference_(std::make_shared<Preference>()) {}
 
     ~Web() override { ark_wpe_destroy(wpe_); }
 
     bool Initialize(const std::shared_ptr<NWebCreateInfo>& info)
     {
         wpe_ = ark_wpe_create([](void* data, int event, const char* uri) {
-            auto self = static_cast<Web*>(data)->shared_from_this();
+            auto self = std::static_pointer_cast<Web>(static_cast<Web*>(data)->shared_from_this());
             auto handler = self->handler_;
             if (!handler) {
                 return;
@@ -65,7 +65,7 @@ public:
             frameCallback_ = info->GetOutputFrameCallback();
             if (frameCallback_) {
                 ark_wpe_set_frame_callback(wpe_, [](void* data, const char* rgba, uint32_t width, uint32_t height) {
-                    auto self = static_cast<Web*>(data)->shared_from_this();
+                    auto self = std::static_pointer_cast<Web>(static_cast<Web*>(data)->shared_from_this());
                     auto callback = self->frameCallback_;
                     if (callback) {
                         callback->Handle(rgba, width, height);

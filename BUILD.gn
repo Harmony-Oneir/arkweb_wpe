@@ -57,6 +57,8 @@ config("arkweb_glue_config") {
     "$arkweb_wpe_prefix/include/wpe-webkit-2.0",
     "$arkweb_wpe_prefix/include/wpe-webkit-2.0/wpe-platform",
     "$arkweb_wpe_prefix/include/glib-2.0",
+    "$arkweb_wpe_prefix/include/libsoup-3.0",
+    "$arkweb_wpe_prefix/include",
     "$arkweb_wpe_prefix/lib64/glib-2.0/include",
   ]
 
