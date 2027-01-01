@@ -3,6 +3,10 @@
 
 import("//build/ohos.gni")
 
+declare_args() {
+  arkweb_wpe_prefix = "/mnt/ohos/oneir-wpe/stage/root/system"
+}
+
 _iface = "//base/web/webview/ohos_interface"
 _gen = "$target_gen_dir/gen"
 
@@ -50,6 +54,10 @@ config("arkweb_glue_config") {
     "src/shim",  # base/check.h, base/logging.h вместо Chromium
     "src",
     "$_gen/stubs",
+    "$arkweb_wpe_prefix/include/wpe-webkit-2.0",
+    "$arkweb_wpe_prefix/include/wpe-webkit-2.0/wpe-platform",
+    "$arkweb_wpe_prefix/include/glib-2.0",
+    "$arkweb_wpe_prefix/lib64/glib-2.0/include",
   ]
 
   # OHOS_NWEB не задаём: с ним классы NWeb* стали бы видимы снаружи и
@@ -78,6 +86,7 @@ ohos_shared_library("arkweb_engine") {
   sources = [
     "$_gen/all_glue.cpp",
     "src/engine.cpp",
+    "src/wpe_adapter.c",
   ]
 
   deps = [ ":gen_glue_action" ]
@@ -90,6 +99,8 @@ ohos_shared_library("arkweb_engine") {
     "-fvisibility-inlines-hidden",
   ]
   defines = [ "ARKWEB_HILOG_INNER" ]
+  lib_dirs = [ "$arkweb_wpe_prefix/lib64" ]
+  libs = [ "WPEWebKit-2.0", "gobject-2.0", "glib-2.0" ]
   external_deps = [ "hilog:libhilog" ]
   install_enable = false
   part_name = "arkweb_wpe"

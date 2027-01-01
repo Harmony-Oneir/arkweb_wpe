@@ -11,6 +11,8 @@
 #include <string>
 
 #include "nweb_stubs.h"
+#include "include/nweb_handler.h"
+#include "wpe_adapter.h"
 
 namespace OHOS::NWeb {
 namespace {
@@ -39,9 +41,40 @@ public:
     explicit Web(unsigned int id, std::function<void(unsigned int)> onDestroy)
         : id_(id), preference_(std::make_shared<Preference>()), onDestroy_(std::move(onDestroy)) {}
 
+    ~Web() override { ark_wpe_destroy(wpe_); }
+
+    bool Initialize(const std::shared_ptr<NWebCreateInfo>& info)
+    {
+        wpe_ = ark_wpe_create([](void* data, int event, const char* uri) {
+            auto self = static_cast<Web*>(data)->shared_from_this();
+            auto handler = self->handler_;
+            if (!handler) {
+                return;
+            }
+            std::string url = uri ? uri : "";
+            if (event == 0) {
+                handler->OnPageLoadBegin(url);
+            } else if (event == 1) {
+                handler->OnPageLoadEnd(0, url);
+            }
+        }, this);
+        if (!wpe_) {
+            return false;
+        }
+        if (info) {
+            ark_wpe_resize(wpe_, info->GetWidth(), info->GetHeight());
+        }
+        return true;
+    }
+
+    void OnPause() override { ark_wpe_visible(wpe_, 0); }
+    void OnContinue() override { ark_wpe_visible(wpe_, 1); }
+
     void OnDestroy() override
     {
         auto keepAlive = shared_from_this();
+        ark_wpe_destroy(wpe_);
+        wpe_ = nullptr;
         handler_.reset();
         if (onDestroy_) {
             auto callback = std::move(onDestroy_);
@@ -61,16 +94,20 @@ public:
 
     int Load(const std::string& url) override
     {
-        ARKWEB_LOGI("вид %{public}u: Load %{public}s", id_, url.c_str());
+        if (!wpe_) {
+            return -1;
+        }
+        ark_wpe_load(wpe_, url.c_str());
         return 0;
     }
 
     void Resize(uint32_t width, uint32_t height, bool isKeyboard) override
     {
-        ARKWEB_LOGI("вид %{public}u: Resize %{public}ux%{public}u", id_, width, height);
+        ark_wpe_resize(wpe_, width, height);
     }
 
 private:
+    ArkWpe* wpe_ = nullptr;
     unsigned int id_;
     std::function<void(unsigned int)> onDestroy_;
     std::shared_ptr<NWebPreference> preference_;
@@ -92,6 +129,10 @@ public:
             std::lock_guard<std::mutex> lock(websMutex_);
             webs_.erase(destroyedId);
         });
+        if (!web->Initialize(info)) {
+            ARKWEB_LOGI("WPE display unavailable");
+            return nullptr;
+        }
         {
             std::lock_guard<std::mutex> lock(websMutex_);
             webs_.emplace(id, web);
