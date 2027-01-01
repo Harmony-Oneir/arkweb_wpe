@@ -8,6 +8,13 @@ typedef void (*ArkWpeEvent)(void *data, int event, const char *uri);
 ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data);
 typedef void (*ArkWpeFrame)(void *data, const char *rgba, uint32_t width, uint32_t height);
 void ark_wpe_set_frame_callback(ArkWpe *, ArkWpeFrame, void *data);
+typedef enum {
+    ARK_WPE_TOUCH_DOWN,
+    ARK_WPE_TOUCH_MOVE,
+    ARK_WPE_TOUCH_UP
+} ArkWpeTouchType;
+void ark_wpe_touch(ArkWpe *, ArkWpeTouchType, int32_t id, double x, double y);
+void ark_wpe_touch_cancel(ArkWpe *);
 void ark_wpe_load(ArkWpe *, const char *uri);
 void ark_wpe_resize(ArkWpe *, uint32_t width, uint32_t height);
 void ark_wpe_visible(ArkWpe *, int visible);

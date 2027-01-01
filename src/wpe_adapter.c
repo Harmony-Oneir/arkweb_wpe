@@ -17,6 +17,7 @@ struct ArkWpe {
     ArkWpeFrame frame;
     void *frame_data;
     struct ArkWebFrameHook hook;
+    GHashTable *touches;
 };
 
 static void deliver_frame(void *data, WPEBuffer *buffer)
@@ -103,6 +104,7 @@ ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data)
     }
     a->event = event;
     a->data = data;
+    a->touches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
     g_signal_connect(a->web, "load-changed", G_CALLBACK(load_changed), a);
     return a;
 }
@@ -119,6 +121,67 @@ void ark_wpe_set_frame_callback(ArkWpe *a, ArkWpeFrame frame, void *data)
     a->hook.frame = deliver_frame;
     a->hook.data = a;
     g_object_set_data(G_OBJECT(view), "arkweb-frame-hook-v1", frame ? &a->hook : NULL);
+}
+
+typedef struct {
+    double x;
+    double y;
+} ArkWpeTouchPoint;
+
+static void send_touch(WPEView *view, WPEEventType type, int32_t id, double x, double y)
+{
+    guint32 time = (guint32)(g_get_monotonic_time() / 1000);
+    WPEEvent *event = wpe_event_touch_new(type, view, WPE_INPUT_SOURCE_TOUCHSCREEN,
+        time, (WPEModifiers)0, (guint32)id, x, y);
+    if (event) {
+        wpe_view_event(view, event);
+        wpe_event_unref(event);
+    }
+}
+
+void ark_wpe_touch(ArkWpe *a, ArkWpeTouchType type, int32_t id, double x, double y)
+{
+    if (!a)
+        return;
+    WPEView *view = webkit_web_view_get_wpe_view(a->web);
+    if (!view)
+        return;
+    gpointer key = GINT_TO_POINTER(id);
+    ArkWpeTouchPoint *point = g_hash_table_lookup(a->touches, key);
+    if (type == ARK_WPE_TOUCH_DOWN) {
+        if (point)
+            return;
+        point = g_new(ArkWpeTouchPoint, 1);
+        point->x = x;
+        point->y = y;
+        g_hash_table_insert(a->touches, key, point);
+        send_touch(view, WPE_EVENT_TOUCH_DOWN, id, x, y);
+    } else if (point && (type == ARK_WPE_TOUCH_MOVE || type == ARK_WPE_TOUCH_UP)) {
+        if (type == ARK_WPE_TOUCH_MOVE && point->x == x && point->y == y)
+            return;
+        point->x = x;
+        point->y = y;
+        send_touch(view, type == ARK_WPE_TOUCH_MOVE ? WPE_EVENT_TOUCH_MOVE : WPE_EVENT_TOUCH_UP, id, x, y);
+        if (type == ARK_WPE_TOUCH_UP)
+            g_hash_table_remove(a->touches, key);
+    }
+}
+
+void ark_wpe_touch_cancel(ArkWpe *a)
+{
+    if (!a)
+        return;
+    WPEView *view = webkit_web_view_get_wpe_view(a->web);
+    if (view) {
+        GHashTableIter iter;
+        gpointer key, value;
+        g_hash_table_iter_init(&iter, a->touches);
+        while (g_hash_table_iter_next(&iter, &key, &value)) {
+            ArkWpeTouchPoint *point = value;
+            send_touch(view, WPE_EVENT_TOUCH_CANCEL, GPOINTER_TO_INT(key), point->x, point->y);
+        }
+    }
+    g_hash_table_remove_all(a->touches);
 }
 
 void ark_wpe_load(ArkWpe *a, const char *uri)
@@ -149,6 +212,8 @@ void ark_wpe_destroy(ArkWpe *a)
 {
     if (!a)
         return;
+    ark_wpe_touch_cancel(a);
+    g_hash_table_unref(a->touches);
     ark_wpe_set_frame_callback(a, NULL, NULL);
     g_signal_handlers_disconnect_by_data(a->web, a);
     webkit_web_view_stop_loading(a->web);

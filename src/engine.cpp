@@ -77,7 +77,37 @@ public:
         return true;
     }
 
-    void OnPause() override { ark_wpe_visible(wpe_, 0); }
+    void OnTouchPress(int32_t id, double x, double y, bool) override
+    {
+        ark_wpe_touch(wpe_, ARK_WPE_TOUCH_DOWN, id, x, y);
+    }
+
+    void OnTouchMove(int32_t id, double x, double y, bool) override
+    {
+        ark_wpe_touch(wpe_, ARK_WPE_TOUCH_MOVE, id, x, y);
+    }
+
+    void OnTouchMove(const std::vector<std::shared_ptr<NWebTouchPointInfo>>& points, bool) override
+    {
+        for (const auto& point : points) {
+            if (point) {
+                ark_wpe_touch(wpe_, ARK_WPE_TOUCH_MOVE, point->GetId(), point->GetX(), point->GetY());
+            }
+        }
+    }
+
+    void OnTouchRelease(int32_t id, double x, double y, bool) override
+    {
+        ark_wpe_touch(wpe_, ARK_WPE_TOUCH_UP, id, x, y);
+    }
+
+    void OnTouchCancel() override { ark_wpe_touch_cancel(wpe_); }
+
+    void OnPause() override
+    {
+        ark_wpe_touch_cancel(wpe_);
+        ark_wpe_visible(wpe_, 0);
+    }
     void OnContinue() override { ark_wpe_visible(wpe_, 1); }
 
     void OnDestroy() override
