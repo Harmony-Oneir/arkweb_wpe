@@ -6,6 +6,13 @@ extern "C" {
 typedef struct ArkWpe ArkWpe;
 typedef void (*ArkWpeEvent)(void *data, int event, const char *uri);
 ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data);
+typedef enum {
+    ARK_WPE_LOAD_ERROR,
+    ARK_WPE_LOAD_PROGRESS,
+    ARK_WPE_PAGE_TITLE
+} ArkWpeNotification;
+typedef void (*ArkWpeNotify)(void *data, ArkWpeNotification kind, int value, const char *text, const char *uri);
+void ark_wpe_set_notify(ArkWpe *, ArkWpeNotify);
 typedef void (*ArkWpeFrame)(void *data, const char *rgba, uint32_t width, uint32_t height);
 void ark_wpe_set_frame_callback(ArkWpe *, ArkWpeFrame, void *data);
 typedef enum {

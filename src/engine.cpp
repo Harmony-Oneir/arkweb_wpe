@@ -93,6 +93,25 @@ public:
         if (!wpe_) {
             return false;
         }
+        ark_wpe_set_notify(wpe_, [](void* data, ArkWpeNotification kind, int value,
+            const char* text, const char* uri) {
+            auto self = std::static_pointer_cast<Web>(static_cast<Web*>(data)->shared_from_this());
+            auto handler = self->handler_;
+            if (!handler) {
+                return;
+            }
+            switch (kind) {
+                case ARK_WPE_LOAD_ERROR:
+                    handler->OnPageLoadError(value, text ? text : "", uri ? uri : "");
+                    break;
+                case ARK_WPE_LOAD_PROGRESS:
+                    handler->OnLoadingProgress(value);
+                    break;
+                case ARK_WPE_PAGE_TITLE:
+                    handler->OnPageTitle(text ? text : "");
+                    break;
+            }
+        });
         preference_->Attach(wpe_);
         if (info) {
             frameCallback_ = info->GetOutputFrameCallback();

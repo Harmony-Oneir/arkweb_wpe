@@ -14,6 +14,8 @@ struct ArkWebFrameHook {
 struct ArkWpe {
     WebKitWebView *web;
     ArkWpeEvent event;
+    ArkWpeNotify notify;
+    int last_progress;
     void *data;
     ArkWpeFrame frame;
     void *frame_data;
@@ -86,9 +88,52 @@ static void deliver_frame(void *data, WPEBuffer *buffer)
 static void load_changed(WebKitWebView *web, WebKitLoadEvent event, gpointer data)
 {
     ArkWpe *a = data;
+    if (event == WEBKIT_LOAD_STARTED)
+        a->last_progress = -1;
     if (a->event && (event == WEBKIT_LOAD_STARTED || event == WEBKIT_LOAD_FINISHED))
         a->event(a->data, event == WEBKIT_LOAD_STARTED ? 0 : 1,
                  webkit_web_view_get_uri(web));
+}
+
+static gboolean load_failed(WebKitWebView *web, WebKitLoadEvent event, const char *uri,
+    GError *error, gpointer data)
+{
+    (void)web;
+    (void)event;
+    ArkWpe *a = data;
+    if (a->notify)
+        a->notify(a->data, ARK_WPE_LOAD_ERROR, error ? error->code : 0,
+            error ? error->message : "", uri ? uri : "");
+    /* Preserve WebKit's default error-page handling. */
+    return FALSE;
+}
+
+static void progress_changed(WebKitWebView *web, GParamSpec *spec, gpointer data)
+{
+    (void)spec;
+    ArkWpe *a = data;
+    double progress = webkit_web_view_get_estimated_load_progress(web);
+    int percent = progress <= 0 ? 0 : progress >= 1 ? 100 : (int)(progress * 100 + 0.5);
+    if (percent != a->last_progress) {
+        a->last_progress = percent;
+        if (a->notify)
+            a->notify(a->data, ARK_WPE_LOAD_PROGRESS, percent, NULL, NULL);
+    }
+}
+
+static void title_changed(WebKitWebView *web, GParamSpec *spec, gpointer data)
+{
+    (void)spec;
+    ArkWpe *a = data;
+    const char *title = webkit_web_view_get_title(web);
+    if (a->notify)
+        a->notify(a->data, ARK_WPE_PAGE_TITLE, 0, title ? title : "", NULL);
+}
+
+void ark_wpe_set_notify(ArkWpe *a, ArkWpeNotify notify)
+{
+    if (a)
+        a->notify = notify;
 }
 
 ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data)
@@ -109,9 +154,13 @@ ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data)
     }
     a->event = event;
     a->data = data;
+    a->last_progress = -1;
     a->touches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
     a->keys = g_hash_table_new(g_direct_hash, g_direct_equal);
     g_signal_connect(a->web, "load-changed", G_CALLBACK(load_changed), a);
+    g_signal_connect(a->web, "load-failed", G_CALLBACK(load_failed), a);
+    g_signal_connect(a->web, "notify::estimated-load-progress", G_CALLBACK(progress_changed), a);
+    g_signal_connect(a->web, "notify::title", G_CALLBACK(title_changed), a);
     return a;
 }
 
