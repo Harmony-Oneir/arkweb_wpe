@@ -5,6 +5,9 @@
 
 #include <atomic>
 #include <memory>
+#include <map>
+#include <mutex>
+#include <functional>
 #include <string>
 
 #include "nweb_stubs.h"
@@ -19,11 +22,32 @@ constexpr const char* kVersion = "arkweb_wpe 0.1 (заглушки)";
 // уровень, что у системной стороны.
 constexpr int kCoreApiLevel = 26;
 
-class Preference : public NWebPreferenceStub {};
-
-class Web : public NWebStub {
+class Preference : public NWebPreferenceStub {
 public:
-    explicit Web(unsigned int id) : id_(id), preference_(std::make_shared<Preference>()) {}
+    void PutJavaScriptEnabled(bool flag) override { javascript_ = flag; }
+    bool IsJavaScriptAllowed() override { return javascript_; }
+    void PutUserAgent(const std::string& ua) override { userAgent_ = ua; }
+    std::string UserAgent() override { return userAgent_; }
+
+private:
+    bool javascript_ = false;
+    std::string userAgent_;
+};
+
+class Web : public NWebStub, public std::enable_shared_from_this<Web> {
+public:
+    explicit Web(unsigned int id, std::function<void(unsigned int)> onDestroy)
+        : id_(id), preference_(std::make_shared<Preference>()), onDestroy_(std::move(onDestroy)) {}
+
+    void OnDestroy() override
+    {
+        auto keepAlive = shared_from_this();
+        handler_.reset();
+        if (onDestroy_) {
+            auto callback = std::move(onDestroy_);
+            callback(id_);
+        }
+    }
 
     unsigned int GetWebId() override { return id_; }
 
@@ -48,6 +72,7 @@ public:
 
 private:
     unsigned int id_;
+    std::function<void(unsigned int)> onDestroy_;
     std::shared_ptr<NWebPreference> preference_;
     std::shared_ptr<NWebHandler> handler_;
 };
@@ -63,7 +88,22 @@ public:
         } else {
             ARKWEB_LOGI("CreateNWeb: вид %{public}u, без описания", id);
         }
-        return std::make_shared<Web>(id);
+        auto web = std::make_shared<Web>(id, [this](unsigned int destroyedId) {
+            std::lock_guard<std::mutex> lock(websMutex_);
+            webs_.erase(destroyedId);
+        });
+        {
+            std::lock_guard<std::mutex> lock(websMutex_);
+            webs_.emplace(id, web);
+        }
+        return web;
+    }
+
+    std::shared_ptr<NWeb> GetNWeb(int32_t id) override
+    {
+        std::lock_guard<std::mutex> lock(websMutex_);
+        auto it = webs_.find(id);
+        return it == webs_.end() ? nullptr : it->second;
     }
 
     void InitializeWebEngine(std::shared_ptr<NWebEngineInitArgs> args) override
@@ -96,6 +136,8 @@ private:
         }
     }
 
+    std::mutex websMutex_;
+    std::map<int32_t, std::shared_ptr<Web>> webs_;
     std::atomic<unsigned int> lastId_ { 0 };
 };
 
