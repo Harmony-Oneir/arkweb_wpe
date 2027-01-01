@@ -108,13 +108,29 @@ def main():
             sync_tree(os.path.join(tmp, name), os.path.join(out, name))
 
     log.close()
-    glue = os.path.join(out, "glue")
+    glue_dir = os.path.join(out, "glue")
+    all_glue_path = os.path.join(out, "all_glue.cpp")
+    
+    cpp_files = []
     for part in ("base", "ohos_nweb"):
-        for root, dirs, files in sorted(os.walk(os.path.join(glue, part))):
-            for f in sorted(files):
-                if f.endswith(".cpp"):
-                    print(os.path.join(root, f))
-
+        part_dir = os.path.join(glue_dir, part)
+        if os.path.exists(part_dir):
+            for root, dirs, files in sorted(os.walk(part_dir)):
+                for f in sorted(files):
+                    if f.endswith(".cpp"):
+                        full_path = os.path.join(root, f)
+                        # Относительный путь от glue_dir для корректного #include
+                        rel_path = os.path.relpath(full_path, glue_dir)
+                        cpp_files.append(rel_path)
+    
+    # Генерируем единый файл, который включает все .cpp
+    with open(all_glue_path, "w", encoding="utf-8") as f:
+        f.write("// Автогенерированный файл. Не редактировать вручную.\n")
+        f.write("// Включает все сгенерированные glue-файлы для ускорения сборки.\n\n")
+        for rel_path in cpp_files:
+            # Преобразуем разделители путей в прямые слеши для C++
+            include_path = rel_path.replace(os.sep, "/")
+            f.write(f'#include "{include_path}"\n')
 
 if __name__ == "__main__":
     main()

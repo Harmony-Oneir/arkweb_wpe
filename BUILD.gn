@@ -13,30 +13,35 @@ _stub_classes = [
   "NWebPreference:nweb_preference.h",
 ]
 
-# glue «webcore», заголовки интерфейсов и заглушки порождаются при gn gen:
-# имена файлов glue зависят от заголовков дерева, и заранее их не перечислить.
-# Скрипт печатает пути .cpp glue.
-_glue_sources = exec_script("tools/gen_glue.py",
-                            [
-                                  "--iface",
-                                  rebase_path(_iface, root_build_dir),
-                                  "--clang-format",
-                                  rebase_path(
-                                      "//prebuilts/clang/ohos/linux-x86_64/llvm/bin/clang-format",
-                                      root_build_dir),
-                                  "--out",
-                                  rebase_path(_gen, root_build_dir),
-                                  "--stubs",
-                                ] + _stub_classes,
-                            "list lines",
-                            [
-                              "tools/gen_glue.py",
-                              "tools/gen_stubs.py",
-                              "$_iface/include/ohos_nweb/nweb.h",
-                              "$_iface/include/ohos_nweb/nweb_engine.h",
-                              "$_iface/include/ohos_nweb/nweb_preference.h",
-                              "$_iface/ohos_glue/scripts/translator.py",
-                            ])
+# 1. Явное правило генерации (вместо exec_script)
+action("gen_glue_action") {
+  script = "tools/gen_glue.py"
+  
+  # Файлы, при изменении которых будет перезапускаться генерация
+  sources = [
+    "tools/gen_glue.py",
+    "tools/gen_stubs.py",
+    "$_iface/include/ohos_nweb/nweb.h",
+    "$_iface/include/ohos_nweb/nweb_engine.h",
+    "$_iface/include/ohos_nweb/nweb_preference.h",
+    "$_iface/ohos_glue/scripts/translator.py",
+  ]
+  
+  # Явно указываем, что создаёт скрипт (GN проверит их наличие)
+  outputs = [
+    "$_gen/all_glue.cpp",
+    "$_gen/stubs/nweb_stubs.h",
+  ]
+  
+  args = [
+    "--iface", rebase_path(_iface, root_build_dir),
+    "--clang-format", rebase_path("//prebuilts/clang/ohos/linux-x86_64/llvm/bin/clang-format", root_build_dir),
+    "--out", rebase_path(_gen, root_build_dir),
+    "--stubs",
+  ] + _stub_classes
+}
+
+
 
 config("arkweb_glue_config") {
   include_dirs = [
@@ -44,6 +49,7 @@ config("arkweb_glue_config") {
     "$_gen/nweb_root",  # "include/nweb.h"
     "src/shim",  # base/check.h, base/logging.h вместо Chromium
     "src",
+    "$_gen/stubs",
   ]
 
   # OHOS_NWEB не задаём: с ним классы NWeb* стали бы видимы снаружи и
@@ -68,8 +74,14 @@ config("arkweb_glue_config") {
 ohos_shared_library("arkweb_engine") {
   output_name = "arkweb_engine"
   output_extension = "so"
-  sources = _glue_sources + [ "src/engine.cpp" ]
-  include_dirs = [ "$_gen/stubs" ]
+  
+  sources = [
+    "$_gen/all_glue.cpp",
+    "src/engine.cpp",
+  ]
+
+  deps = [ ":gen_glue_action" ]
+
   configs = [ ":arkweb_glue_config" ]
 
   # Наружу — только C-функции glue (ARK_WEB_EXPORT).
