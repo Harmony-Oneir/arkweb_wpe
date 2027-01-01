@@ -62,6 +62,16 @@ public:
             return false;
         }
         if (info) {
+            frameCallback_ = info->GetOutputFrameCallback();
+            if (frameCallback_) {
+                ark_wpe_set_frame_callback(wpe_, [](void* data, const char* rgba, uint32_t width, uint32_t height) {
+                    auto self = static_cast<Web*>(data)->shared_from_this();
+                    auto callback = self->frameCallback_;
+                    if (callback) {
+                        callback->Handle(rgba, width, height);
+                    }
+                }, this);
+            }
             ark_wpe_resize(wpe_, info->GetWidth(), info->GetHeight());
         }
         return true;
@@ -75,6 +85,7 @@ public:
         auto keepAlive = shared_from_this();
         ark_wpe_destroy(wpe_);
         wpe_ = nullptr;
+        frameCallback_.reset();
         handler_.reset();
         if (onDestroy_) {
             auto callback = std::move(onDestroy_);
@@ -107,6 +118,7 @@ public:
     }
 
 private:
+    std::shared_ptr<NWebOutputFrameCallback> frameCallback_;
     ArkWpe* wpe_ = nullptr;
     unsigned int id_;
     std::function<void(unsigned int)> onDestroy_;
