@@ -451,6 +451,33 @@ void ark_wpe_reset_input(ArkWpe *a)
     a->caps_lock = FALSE;
 }
 
+void ark_wpe_set_javascript(ArkWpe *a, int enabled)
+{
+    if (!a)
+        return;
+    WebKitSettings *settings = webkit_web_view_get_settings(a->web);
+    if (settings)
+        webkit_settings_set_enable_javascript(settings, !!enabled);
+}
+
+void ark_wpe_set_user_agent(ArkWpe *a, const char *user_agent)
+{
+    if (!a)
+        return;
+    WebKitSettings *settings = webkit_web_view_get_settings(a->web);
+    if (settings)
+        webkit_settings_set_user_agent(settings, user_agent && *user_agent ? user_agent : NULL);
+}
+
+/* Borrowed from WebKitSettings. Copy before changing or destroying the view. */
+const char *ark_wpe_get_user_agent(ArkWpe *a)
+{
+    if (!a)
+        return NULL;
+    WebKitSettings *settings = webkit_web_view_get_settings(a->web);
+    return settings ? webkit_settings_get_user_agent(settings) : NULL;
+}
+
 void ark_wpe_reload(ArkWpe *a)
 {
     if (a)

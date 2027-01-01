@@ -26,12 +26,38 @@ constexpr int kCoreApiLevel = 26;
 
 class Preference : public NWebPreferenceStub {
 public:
-    void PutJavaScriptEnabled(bool flag) override { javascript_ = flag; }
+    // Called on the WPE thread when the view is created or destroyed.
+    void Attach(ArkWpe* wpe)
+    {
+        wpe_ = wpe;
+        if (wpe_) {
+            ark_wpe_set_javascript(wpe_, javascript_);
+            ark_wpe_set_user_agent(wpe_, userAgent_.c_str());
+        }
+    }
+
+    void PutJavaScriptEnabled(bool flag) override
+    {
+        javascript_ = flag;
+        ark_wpe_set_javascript(wpe_, flag);
+    }
+
     bool IsJavaScriptAllowed() override { return javascript_; }
-    void PutUserAgent(const std::string& ua) override { userAgent_ = ua; }
-    std::string UserAgent() override { return userAgent_; }
+
+    void PutUserAgent(const std::string& ua) override
+    {
+        userAgent_ = ua;
+        ark_wpe_set_user_agent(wpe_, userAgent_.c_str());
+    }
+
+    std::string UserAgent() override
+    {
+        const char* effective = ark_wpe_get_user_agent(wpe_);
+        return effective ? effective : userAgent_;
+    }
 
 private:
+    ArkWpe* wpe_ = nullptr;
     bool javascript_ = false;
     std::string userAgent_;
 };
@@ -41,7 +67,11 @@ public:
     explicit Web(unsigned int id, std::function<void(unsigned int)> onDestroy)
         : id_(id), onDestroy_(std::move(onDestroy)), preference_(std::make_shared<Preference>()) {}
 
-    ~Web() override { ark_wpe_destroy(wpe_); }
+    ~Web() override
+    {
+        preference_->Attach(nullptr);
+        ark_wpe_destroy(wpe_);
+    }
 
     bool Initialize(const std::shared_ptr<NWebCreateInfo>& info)
     {
@@ -61,6 +91,7 @@ public:
         if (!wpe_) {
             return false;
         }
+        preference_->Attach(wpe_);
         if (info) {
             frameCallback_ = info->GetOutputFrameCallback();
             if (frameCallback_) {
@@ -129,6 +160,7 @@ public:
     void OnDestroy() override
     {
         auto keepAlive = shared_from_this();
+        preference_->Attach(nullptr);
         ark_wpe_destroy(wpe_);
         wpe_ = nullptr;
         frameCallback_.reset();
@@ -173,7 +205,7 @@ private:
     ArkWpe* wpe_ = nullptr;
     unsigned int id_;
     std::function<void(unsigned int)> onDestroy_;
-    std::shared_ptr<NWebPreference> preference_;
+    std::shared_ptr<Preference> preference_;
     std::shared_ptr<NWebHandler> handler_;
 };
 
