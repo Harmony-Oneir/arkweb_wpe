@@ -103,8 +103,24 @@ public:
 
     void OnTouchCancel() override { ark_wpe_touch_cancel(wpe_); }
 
+    void SendMouseEvent(int x, int y, int button, int action, int count) override
+    {
+        ark_wpe_mouse(wpe_, x, y, button, action, count);
+    }
+
+    void SendMouseWheelEvent(double x, double y, double deltaX, double deltaY) override
+    {
+        ark_wpe_wheel(wpe_, x, y, deltaX, deltaY);
+    }
+
+    bool SendKeyEvent(int32_t keyCode, int32_t keyAction) override
+    {
+        return ark_wpe_key(wpe_, keyCode, keyAction) != 0;
+    }
+
     void OnPause() override
     {
+        ark_wpe_reset_input(wpe_);
         ark_wpe_touch_cancel(wpe_);
         ark_wpe_visible(wpe_, 0);
     }

@@ -18,6 +18,10 @@ struct ArkWpe {
     void *frame_data;
     struct ArkWebFrameHook hook;
     GHashTable *touches;
+    GHashTable *keys;
+    guint pointer_buttons;
+    double pointer_x, pointer_y;
+    gboolean pointer_position, caps_lock;
 };
 
 static void deliver_frame(void *data, WPEBuffer *buffer)
@@ -105,6 +109,7 @@ ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data)
     a->event = event;
     a->data = data;
     a->touches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+    a->keys = g_hash_table_new(g_direct_hash, g_direct_equal);
     g_signal_connect(a->web, "load-changed", G_CALLBACK(load_changed), a);
     return a;
 }
@@ -182,6 +187,268 @@ void ark_wpe_touch_cancel(ArkWpe *a)
         }
     }
     g_hash_table_remove_all(a->touches);
+}
+
+/* Keycodes follow OpenHarmony KeyEvent and XKB's evdev keycode + 8.
+ * This fallback maps the US layout. Text composition requires an IME.
+ */
+typedef struct {
+    int32_t code;
+    guint keycode;
+    guint value;
+    guint shifted;
+} ArkWpeKey;
+
+static const ArkWpeKey key_map[] = {
+    { 2000, 19, '0', ')' },
+    { 2001, 10, '1', '!' },
+    { 2002, 11, '2', '@' },
+    { 2003, 12, '3', '#' },
+    { 2004, 13, '4', 0x24 },
+    { 2005, 14, '5', '%' },
+    { 2006, 15, '6', '^' },
+    { 2007, 16, '7', '&' },
+    { 2008, 17, '8', '*' },
+    { 2009, 18, '9', '(' },
+    { 2017, 38, 'a', 0 },
+    { 2018, 56, 'b', 0 },
+    { 2019, 54, 'c', 0 },
+    { 2020, 40, 'd', 0 },
+    { 2021, 26, 'e', 0 },
+    { 2022, 41, 'f', 0 },
+    { 2023, 42, 'g', 0 },
+    { 2024, 43, 'h', 0 },
+    { 2025, 31, 'i', 0 },
+    { 2026, 44, 'j', 0 },
+    { 2027, 45, 'k', 0 },
+    { 2028, 46, 'l', 0 },
+    { 2029, 58, 'm', 0 },
+    { 2030, 57, 'n', 0 },
+    { 2031, 32, 'o', 0 },
+    { 2032, 33, 'p', 0 },
+    { 2033, 24, 'q', 0 },
+    { 2034, 27, 'r', 0 },
+    { 2035, 39, 's', 0 },
+    { 2036, 28, 't', 0 },
+    { 2037, 30, 'u', 0 },
+    { 2038, 55, 'v', 0 },
+    { 2039, 25, 'w', 0 },
+    { 2040, 53, 'x', 0 },
+    { 2041, 29, 'y', 0 },
+    { 2042, 52, 'z', 0 },
+    { 2010, 17, '*', 0 },
+    { 2011, 12, '#', 0 },
+    { 2012, 111, WPE_KEY_Up, 0 },
+    { 2013, 116, WPE_KEY_Down, 0 },
+    { 2014, 113, WPE_KEY_Left, 0 },
+    { 2015, 114, WPE_KEY_Right, 0 },
+    { 2016, 36, WPE_KEY_Return, 0 },
+    { 2043, 59, 0x2c, 0x3c },
+    { 2044, 60, 0x2e, 0x3e },
+    { 2045, 64, WPE_KEY_Alt_L, 0 },
+    { 2046, 108, WPE_KEY_Alt_R, 0 },
+    { 2047, 50, WPE_KEY_Shift_L, 0 },
+    { 2048, 62, WPE_KEY_Shift_R, 0 },
+    { 2049, 23, WPE_KEY_Tab, 0 },
+    { 2050, 65, 0x20, 0 },
+    { 2054, 36, WPE_KEY_Return, 0 },
+    { 2055, 22, WPE_KEY_BackSpace, 0 },
+    { 2056, 49, 0x60, 0x7e },
+    { 2057, 20, 0x2d, 0x5f },
+    { 2058, 21, 0x3d, 0x2b },
+    { 2059, 34, 0x5b, 0x7b },
+    { 2060, 35, 0x5d, 0x7d },
+    { 2061, 51, 0x5c, 0x7c },
+    { 2062, 47, 0x3b, 0x3a },
+    { 2063, 48, 0x27, 0x22 },
+    { 2064, 61, 0x2f, 0x3f },
+    { 2065, 11, 0x40, 0 },
+    { 2066, 21, 0x2b, 0 },
+    { 2067, 135, WPE_KEY_Menu, 0 },
+    { 2068, 112, WPE_KEY_Page_Up, 0 },
+    { 2069, 117, WPE_KEY_Page_Down, 0 },
+    { 2070, 9, WPE_KEY_Escape, 0 },
+    { 2071, 119, WPE_KEY_Delete, 0 },
+    { 2072, 37, WPE_KEY_Control_L, 0 },
+    { 2073, 105, WPE_KEY_Control_R, 0 },
+    { 2074, 66, WPE_KEY_Caps_Lock, 0 },
+    { 2075, 78, WPE_KEY_Scroll_Lock, 0 },
+    { 2076, 133, WPE_KEY_Super_L, 0 },
+    { 2077, 134, WPE_KEY_Super_R, 0 },
+    { 2079, 107, WPE_KEY_Print, 0 },
+    { 2080, 127, WPE_KEY_Pause, 0 },
+    { 2081, 110, WPE_KEY_Home, 0 },
+    { 2082, 115, WPE_KEY_End, 0 },
+    { 2083, 118, WPE_KEY_Insert, 0 },
+    { 2090, 67, WPE_KEY_F1, 0 },
+    { 2091, 68, WPE_KEY_F2, 0 },
+    { 2092, 69, WPE_KEY_F3, 0 },
+    { 2093, 70, WPE_KEY_F4, 0 },
+    { 2094, 71, WPE_KEY_F5, 0 },
+    { 2095, 72, WPE_KEY_F6, 0 },
+    { 2096, 73, WPE_KEY_F7, 0 },
+    { 2097, 74, WPE_KEY_F8, 0 },
+    { 2098, 75, WPE_KEY_F9, 0 },
+    { 2099, 76, WPE_KEY_F10, 0 },
+    { 2100, 95, WPE_KEY_F11, 0 },
+    { 2101, 96, WPE_KEY_F12, 0 },
+    { 2102, 77, WPE_KEY_Num_Lock, 0 },
+};
+
+static guint32 input_time(void)
+{
+    return (guint32)(g_get_monotonic_time() / 1000);
+}
+
+static gboolean key_held(ArkWpe *a, int32_t code)
+{
+    return g_hash_table_contains(a->keys, GINT_TO_POINTER(code));
+}
+
+static guint input_modifiers(ArkWpe *a)
+{
+    guint mods = a->pointer_buttons;
+    if (key_held(a, 2072) || key_held(a, 2073)) mods |= WPE_MODIFIER_KEYBOARD_CONTROL;
+    if (key_held(a, 2047) || key_held(a, 2048)) mods |= WPE_MODIFIER_KEYBOARD_SHIFT;
+    if (key_held(a, 2045) || key_held(a, 2046)) mods |= WPE_MODIFIER_KEYBOARD_ALT;
+    if (key_held(a, 2076) || key_held(a, 2077)) mods |= WPE_MODIFIER_KEYBOARD_META;
+    if (a->caps_lock) mods |= WPE_MODIFIER_KEYBOARD_CAPS_LOCK;
+    return mods;
+}
+
+static void dispatch_input(WPEView *view, WPEEvent *event)
+{
+    if (event) {
+        wpe_view_event(view, event);
+        wpe_event_unref(event);
+    }
+}
+
+static guint mouse_button(int button)
+{
+    switch (button) {
+    case 1: return WPE_BUTTON_PRIMARY;
+    case 2: return WPE_BUTTON_SECONDARY;
+    case 4: return WPE_BUTTON_MIDDLE;
+    default: return 0;
+    }
+}
+
+static guint mouse_mask(guint button)
+{
+    switch (button) {
+    case WPE_BUTTON_PRIMARY: return WPE_MODIFIER_POINTER_BUTTON1;
+    case WPE_BUTTON_MIDDLE: return WPE_MODIFIER_POINTER_BUTTON2;
+    case WPE_BUTTON_SECONDARY: return WPE_MODIFIER_POINTER_BUTTON3;
+    default: return 0;
+    }
+}
+
+void ark_wpe_mouse(ArkWpe *a, int x, int y, int button, int action, int count)
+{
+    if (!a)
+        return;
+    WPEView *view = webkit_web_view_get_wpe_view(a->web);
+    if (!view)
+        return;
+    guint b = mouse_button(button), mask = mouse_mask(b);
+    WPEEvent *event = NULL;
+    if (action == 1 || action == 2) { /* Ace PRESS / RELEASE */
+        if (!mask)
+            return;
+        if (action == 1)
+            a->pointer_buttons |= mask;
+        else
+            a->pointer_buttons &= ~mask;
+        event = wpe_event_pointer_button_new(action == 1 ? WPE_EVENT_POINTER_DOWN : WPE_EVENT_POINTER_UP,
+            view, WPE_INPUT_SOURCE_MOUSE, input_time(), (WPEModifiers)input_modifiers(a),
+            b, x, y, count > 0 ? (guint)count : 1);
+    } else {
+        WPEEventType type;
+        switch (action) {
+        case 3: case 6: case 8: type = WPE_EVENT_POINTER_MOVE; break;
+        case 4: case 7: type = WPE_EVENT_POINTER_ENTER; break;
+        case 5: case 9: type = WPE_EVENT_POINTER_LEAVE; break;
+        default: return;
+        }
+        double dx = a->pointer_position ? x - a->pointer_x : 0;
+        double dy = a->pointer_position ? y - a->pointer_y : 0;
+        event = wpe_event_pointer_move_new(type, view, WPE_INPUT_SOURCE_MOUSE, input_time(),
+            (WPEModifiers)input_modifiers(a), x, y, dx, dy);
+    }
+    a->pointer_x = x;
+    a->pointer_y = y;
+    a->pointer_position = TRUE;
+    dispatch_input(view, event);
+}
+
+void ark_wpe_wheel(ArkWpe *a, double x, double y, double dx, double dy)
+{
+    if (!a)
+        return;
+    WPEView *view = webkit_web_view_get_wpe_view(a->web);
+    if (!view)
+        return;
+    /* WPE 2.54 scales precise mouse deltas by 2.5. Treat input as pixels. */
+    dispatch_input(view, wpe_event_scroll_new(view, WPE_INPUT_SOURCE_MOUSE, input_time(),
+        (WPEModifiers)input_modifiers(a), dx / 2.5, dy / 2.5, TRUE, dx == 0 && dy == 0, x, y));
+}
+
+int ark_wpe_key(ArkWpe *a, int32_t code, int32_t action)
+{
+    if (!a || (action != 0 && action != 1))
+        return 0;
+    WPEView *view = webkit_web_view_get_wpe_view(a->web);
+    if (!view)
+        return 0;
+    const ArkWpeKey *key = NULL;
+    for (gsize i = 0; i < G_N_ELEMENTS(key_map); ++i) {
+        if (key_map[i].code == code) {
+            key = &key_map[i];
+            break;
+        }
+    }
+    if (!key || (action == 1 && !key_held(a, code)))
+        return 0;
+    if (action == 0) {
+        if (code == 2074 && !key_held(a, code))
+            a->caps_lock = !a->caps_lock;
+        g_hash_table_add(a->keys, GINT_TO_POINTER(code));
+    } else
+        g_hash_table_remove(a->keys, GINT_TO_POINTER(code));
+    guint mods = input_modifiers(a);
+    gboolean shift = !!(mods & WPE_MODIFIER_KEYBOARD_SHIFT);
+    guint value = key->value;
+    if (value >= 'a' && value <= 'z') {
+        if (shift != a->caps_lock)
+            value -= 'a' - 'A';
+    } else if (shift && key->shifted)
+        value = key->shifted;
+    else if (shift && value == WPE_KEY_Tab)
+        value = WPE_KEY_ISO_Left_Tab;
+    dispatch_input(view, wpe_event_keyboard_new(action == 0 ? WPE_EVENT_KEYBOARD_KEY_DOWN : WPE_EVENT_KEYBOARD_KEY_UP,
+        view, WPE_INPUT_SOURCE_KEYBOARD, input_time(), (WPEModifiers)mods, key->keycode, value));
+    return 1;
+}
+
+void ark_wpe_reset_input(ArkWpe *a)
+{
+    if (!a)
+        return;
+    if (a->pointer_buttons & WPE_MODIFIER_POINTER_BUTTON1)
+        ark_wpe_mouse(a, (int)a->pointer_x, (int)a->pointer_y, 1, 2, 1);
+    if (a->pointer_buttons & WPE_MODIFIER_POINTER_BUTTON3)
+        ark_wpe_mouse(a, (int)a->pointer_x, (int)a->pointer_y, 2, 2, 1);
+    if (a->pointer_buttons & WPE_MODIFIER_POINTER_BUTTON2)
+        ark_wpe_mouse(a, (int)a->pointer_x, (int)a->pointer_y, 4, 2, 1);
+    GList *keys = g_hash_table_get_keys(a->keys);
+    for (GList *item = keys; item; item = item->next)
+        ark_wpe_key(a, GPOINTER_TO_INT(item->data), 1);
+    g_list_free(keys);
+    g_hash_table_remove_all(a->keys);
+    a->pointer_buttons = 0;
+    a->pointer_position = FALSE;
+    a->caps_lock = FALSE;
 }
 
 void ark_wpe_load(ArkWpe *a, const char *uri)

@@ -15,6 +15,10 @@ typedef enum {
 } ArkWpeTouchType;
 void ark_wpe_touch(ArkWpe *, ArkWpeTouchType, int32_t id, double x, double y);
 void ark_wpe_touch_cancel(ArkWpe *);
+void ark_wpe_mouse(ArkWpe *, int x, int y, int button, int action, int count);
+void ark_wpe_wheel(ArkWpe *, double x, double y, double delta_x, double delta_y);
+int ark_wpe_key(ArkWpe *, int32_t key_code, int32_t action);
+void ark_wpe_reset_input(ArkWpe *);
 void ark_wpe_load(ArkWpe *, const char *uri);
 void ark_wpe_resize(ArkWpe *, uint32_t width, uint32_t height);
 void ark_wpe_visible(ArkWpe *, int visible);
