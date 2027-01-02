@@ -14,6 +14,7 @@
 
 #include "nweb_stubs.h"
 #include "include/nweb_handler.h"
+#include "include/nweb_find_callback.h"
 #include "include/nweb_value_callback.h"
 #include "include/nweb_web_message.h"
 #include "wpe_adapter.h"
@@ -117,6 +118,12 @@ public:
                     handler->OnPageTitle(text ? text : "");
                     break;
             }
+        });
+        ark_wpe_set_find_callback(wpe_, [](void* data, int active, int count, int done) {
+            auto self = std::static_pointer_cast<Web>(static_cast<Web*>(data)->shared_from_this());
+            auto callback = self->findCallback_;
+            if (callback)
+                callback->OnFindResultReceived(active, count, done != 0);
         });
         preference_->Attach(wpe_);
         if (info) {
@@ -236,6 +243,7 @@ public:
         wpe_ = nullptr;
         frameCallback_.reset();
         handler_.reset();
+        findCallback_.reset();
         if (onDestroy_) {
             auto callback = std::move(onDestroy_);
             callback(id_);
@@ -278,6 +286,23 @@ public:
                 (*callback)->OnReceiveValue(message);
             }
         }, request);
+    }
+
+    void PutFindCallback(std::shared_ptr<NWebFindCallback> callback) override
+    {
+        findCallback_ = std::move(callback);
+    }
+
+    void FindAllAsync(const std::string& search) override
+    {
+        ark_wpe_find_all(wpe_, search.c_str());
+    }
+
+    void ClearMatches() override { ark_wpe_find_clear(wpe_); }
+
+    void FindNext(const bool forward) override
+    {
+        ark_wpe_find_next(wpe_, forward);
     }
 
     int Zoom(float factor) override
@@ -402,6 +427,7 @@ private:
     std::function<void(unsigned int)> onDestroy_;
     std::shared_ptr<Preference> preference_;
     std::shared_ptr<NWebHandler> handler_;
+    std::shared_ptr<NWebFindCallback> findCallback_;
 };
 
 class Engine : public NWebEngineStub {

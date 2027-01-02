@@ -26,6 +26,9 @@ struct ArkWpe {
     guint pointer_buttons;
     double pointer_x, pointer_y;
     gboolean pointer_position, caps_lock;
+    ArkWpeFindCallback find_callback;
+    gboolean finding;
+    guint find_count, find_index;
 };
 
 static void deliver_frame(void *data, WPEBuffer *buffer)
@@ -86,11 +89,38 @@ static void deliver_frame(void *data, WPEBuffer *buffer)
     g_free(rgba);
 }
 
+static void find_found(WebKitFindController *controller, guint count, gpointer data)
+{
+    (void)controller;
+    ArkWpe *a = data;
+    if (!a->finding)
+        return;
+    a->find_count = count;
+    if (!count || a->find_index >= count)
+        a->find_index = 0;
+    if (a->find_callback)
+        a->find_callback(a->data, (int)a->find_index, (int)count, 1);
+}
+
+static void find_failed(WebKitFindController *controller, gpointer data)
+{
+    (void)controller;
+    ArkWpe *a = data;
+    if (!a->finding)
+        return;
+    a->find_count = 0;
+    a->find_index = 0;
+    if (a->find_callback)
+        a->find_callback(a->data, 0, 0, 1);
+}
+
 static void load_changed(WebKitWebView *web, WebKitLoadEvent event, gpointer data)
 {
     ArkWpe *a = data;
-    if (event == WEBKIT_LOAD_STARTED)
+    if (event == WEBKIT_LOAD_STARTED) {
         a->last_progress = -1;
+        ark_wpe_find_clear(a);
+    }
     if (a->event && (event == WEBKIT_LOAD_STARTED || event == WEBKIT_LOAD_FINISHED))
         a->event(a->data, event == WEBKIT_LOAD_STARTED ? 0 : 1,
                  webkit_web_view_get_uri(web));
@@ -158,6 +188,9 @@ ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data)
     a->last_progress = -1;
     a->touches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
     a->keys = g_hash_table_new(g_direct_hash, g_direct_equal);
+    WebKitFindController *find = webkit_web_view_get_find_controller(a->web);
+    g_signal_connect(find, "found-text", G_CALLBACK(find_found), a);
+    g_signal_connect(find, "failed-to-find-text", G_CALLBACK(find_failed), a);
     g_signal_connect(a->web, "load-changed", G_CALLBACK(load_changed), a);
     g_signal_connect(a->web, "load-failed", G_CALLBACK(load_failed), a);
     g_signal_connect(a->web, "notify::estimated-load-progress", G_CALLBACK(progress_changed), a);
@@ -779,6 +812,7 @@ void ark_wpe_destroy(ArkWpe *a)
     ark_wpe_touch_cancel(a);
     g_hash_table_unref(a->touches);
     ark_wpe_set_frame_callback(a, NULL, NULL);
+    g_signal_handlers_disconnect_by_data(webkit_web_view_get_find_controller(a->web), a);
     g_signal_handlers_disconnect_by_data(a->web, a);
     webkit_web_view_stop_loading(a->web);
     g_object_unref(a->web);
@@ -794,4 +828,53 @@ void ark_wpe_set_zoom(ArkWpe *a, double factor)
 double ark_wpe_get_zoom(ArkWpe *a)
 {
     return a ? webkit_web_view_get_zoom_level(a->web) : 1.0;
+}
+
+void ark_wpe_set_find_callback(ArkWpe *a, ArkWpeFindCallback callback)
+{
+    if (a)
+        a->find_callback = callback;
+}
+
+void ark_wpe_find_clear(ArkWpe *a)
+{
+    if (!a || !a->finding)
+        return;
+    a->finding = FALSE;
+    a->find_count = 0;
+    a->find_index = 0;
+    webkit_find_controller_search_finish(webkit_web_view_get_find_controller(a->web));
+}
+
+void ark_wpe_find_all(ArkWpe *a, const char *text)
+{
+    if (!a)
+        return;
+    ark_wpe_find_clear(a);
+    if (!text || !*text) {
+        if (a->find_callback)
+            a->find_callback(a->data, 0, 0, 1);
+        return;
+    }
+    a->finding = TRUE;
+    webkit_find_controller_search(webkit_web_view_get_find_controller(a->web), text,
+        WEBKIT_FIND_OPTIONS_CASE_INSENSITIVE | WEBKIT_FIND_OPTIONS_WRAP_AROUND, G_MAXINT);
+}
+
+void ark_wpe_find_next(ArkWpe *a, int forward)
+{
+    if (!a || !a->finding || !a->find_count)
+        return;
+    if (forward)
+        a->find_index = a->find_index + 1 == a->find_count ? 0 : a->find_index + 1;
+    else
+        a->find_index = a->find_index ? a->find_index - 1 : a->find_count - 1;
+    WebKitFindController *find = webkit_web_view_get_find_controller(a->web);
+    if (forward)
+        webkit_find_controller_search_next(find);
+    else
+        webkit_find_controller_search_previous(find);
+    /* WebKit reports the match count, but does not expose the active ordinal. */
+    if (a->find_callback)
+        a->find_callback(a->data, (int)a->find_index, (int)a->find_count, 1);
 }
