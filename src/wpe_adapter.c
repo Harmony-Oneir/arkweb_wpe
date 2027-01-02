@@ -29,6 +29,10 @@ struct ArkWpe {
     ArkWpeFindCallback find_callback;
     gboolean finding;
     guint find_count, find_index;
+    WebKitUserContentManager *content;
+    WebKitUserScript *metrics_script, *bridge_script;
+    ArkWpeMessage message;
+    gboolean message_ready;
 };
 
 static void deliver_frame(void *data, WPEBuffer *buffer)
@@ -167,6 +171,60 @@ void ark_wpe_set_notify(ArkWpe *a, ArkWpeNotify notify)
         a->notify = notify;
 }
 
+static const char metrics_source[] =
+    "(() => {"
+    "const send = () => {"
+    " const d = document.documentElement, b = document.body;"
+    " if (!d) return;"
+    " window.webkit.messageHandlers.arkweb.postMessage({kind:'metrics',"
+    " height:Math.max(d.scrollHeight,d.offsetHeight,b?b.scrollHeight:0,b?b.offsetHeight:0),"
+    " x:window.scrollX,y:window.scrollY});"
+    "};"
+    "let pending = false;"
+    "const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; send(); }); } };"
+    "addEventListener('scroll',schedule,{passive:true});"
+    "addEventListener('resize',schedule);"
+    "addEventListener('load',schedule);"
+    "addEventListener('DOMContentLoaded',() => {"
+    " if (typeof ResizeObserver !== 'undefined') {"
+    " const observer = new ResizeObserver(schedule);"
+    " observer.observe(document.documentElement);"
+    " if (document.body) observer.observe(document.body);"
+    " } schedule();"
+    "});"
+    "})();";
+
+static void content_message(WebKitUserContentManager *manager, JSCValue *value, gpointer data)
+{
+    (void)manager;
+    ArkWpe *a = data;
+    if (a->message && JSC_IS_VALUE(value))
+        a->message(a->data, value);
+}
+
+static void setup_content(ArkWpe *a)
+{
+    a->content = webkit_web_view_get_user_content_manager(a->web);
+    if (!a->content)
+        return;
+    guint signal = g_signal_lookup("script-message-received", G_OBJECT_TYPE(a->content));
+    GSignalQuery query = {0};
+    if (signal)
+        g_signal_query(signal, &query);
+    /* Do not interpret legacy boxed signal arguments as JSCValue objects. */
+    if (query.n_params != 1 || (query.param_types[0] & ~G_SIGNAL_TYPE_STATIC_SCOPE) != JSC_TYPE_VALUE)
+        return;
+    g_signal_connect(a->content, "script-message-received::arkweb", G_CALLBACK(content_message), a);
+    if (!webkit_user_content_manager_register_script_message_handler(a->content, "arkweb", NULL)) {
+        g_signal_handlers_disconnect_by_data(a->content, a);
+        return;
+    }
+    a->message_ready = TRUE;
+    a->metrics_script = webkit_user_script_new(metrics_source, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+    webkit_user_content_manager_add_script(a->content, a->metrics_script);
+}
+
 ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data)
 {
     WPEDisplay *display = wpe_display_headless_new();
@@ -186,6 +244,7 @@ ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data)
     a->event = event;
     a->data = data;
     a->last_progress = -1;
+    setup_content(a);
     a->touches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
     a->keys = g_hash_table_new(g_direct_hash, g_direct_equal);
     WebKitFindController *find = webkit_web_view_get_find_controller(a->web);
@@ -813,6 +872,19 @@ void ark_wpe_destroy(ArkWpe *a)
     g_hash_table_unref(a->touches);
     ark_wpe_set_frame_callback(a, NULL, NULL);
     g_signal_handlers_disconnect_by_data(webkit_web_view_get_find_controller(a->web), a);
+    if (a->content) {
+        g_signal_handlers_disconnect_by_data(a->content, a);
+        if (a->message_ready)
+            webkit_user_content_manager_unregister_script_message_handler(a->content, "arkweb", NULL);
+        if (a->metrics_script) {
+            webkit_user_content_manager_remove_script(a->content, a->metrics_script);
+            webkit_user_script_unref(a->metrics_script);
+        }
+        if (a->bridge_script) {
+            webkit_user_content_manager_remove_script(a->content, a->bridge_script);
+            webkit_user_script_unref(a->bridge_script);
+        }
+    }
     g_signal_handlers_disconnect_by_data(a->web, a);
     webkit_web_view_stop_loading(a->web);
     g_object_unref(a->web);
@@ -877,4 +949,57 @@ void ark_wpe_find_next(ArkWpe *a, int forward)
     /* WebKit reports the match count, but does not expose the active ordinal. */
     if (a->find_callback)
         a->find_callback(a->data, (int)a->find_index, (int)a->find_count, 1);
+}
+
+int ark_wpe_set_message_callback(ArkWpe *a, ArkWpeMessage callback)
+{
+    if (!a || !a->message_ready)
+        return 0;
+    a->message = callback;
+    return 1;
+}
+
+void ark_wpe_set_bridge_script(ArkWpe *a, const char *script)
+{
+    if (!a || !a->message_ready)
+        return;
+    if (a->bridge_script) {
+        webkit_user_content_manager_remove_script(a->content, a->bridge_script);
+        webkit_user_script_unref(a->bridge_script);
+        a->bridge_script = NULL;
+    }
+    if (!script || !*script)
+        return;
+    a->bridge_script = webkit_user_script_new(script, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+    webkit_user_content_manager_add_script(a->content, a->bridge_script);
+    /* Also update the currently loaded document, when JavaScript is enabled. */
+    webkit_web_view_evaluate_javascript(a->web, script, -1, NULL, NULL, NULL, NULL, NULL);
+}
+
+void ark_wpe_set_storage(ArkWpe *a, int enabled)
+{
+    if (a)
+        webkit_settings_set_enable_html5_local_storage(webkit_web_view_get_settings(a->web), !!enabled);
+}
+
+void ark_wpe_set_images(ArkWpe *a, int enabled)
+{
+    if (a)
+        webkit_settings_set_auto_load_images(webkit_web_view_get_settings(a->web), !!enabled);
+}
+
+void ark_wpe_set_fonts(ArkWpe *a, unsigned int proportional, unsigned int monospace)
+{
+    if (!a)
+        return;
+    WebKitSettings *settings = webkit_web_view_get_settings(a->web);
+    webkit_settings_set_default_font_size(settings, proportional);
+    webkit_settings_set_default_monospace_font_size(settings, monospace);
+}
+
+void ark_wpe_set_charset(ArkWpe *a, const char *charset)
+{
+    if (a && charset && *charset)
+        webkit_settings_set_default_charset(webkit_web_view_get_settings(a->web), charset);
 }

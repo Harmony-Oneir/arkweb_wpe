@@ -4,6 +4,11 @@
 // порядке система вызывает.
 
 #include <atomic>
+#include <climits>
+#include <cstdint>
+#include <set>
+#include <vector>
+#include <jsc/jsc.h>
 #include <cmath>
 #include <algorithm>
 #include <memory>
@@ -14,6 +19,7 @@
 
 #include "nweb_stubs.h"
 #include "include/nweb_handler.h"
+#include "include/nweb_javascript_result_callback.h"
 #include "include/nweb_find_callback.h"
 #include "include/nweb_value_callback.h"
 #include "include/nweb_web_message.h"
@@ -38,6 +44,10 @@ public:
         if (wpe_) {
             ark_wpe_set_javascript(wpe_, javascript_);
             ark_wpe_set_user_agent(wpe_, userAgent_.c_str());
+            ark_wpe_set_storage(wpe_, storage_);
+            ApplyImages();
+            ApplyFonts();
+            ark_wpe_set_charset(wpe_, charset_.c_str());
         }
     }
 
@@ -46,6 +56,38 @@ public:
         javascript_ = flag;
         ark_wpe_set_javascript(wpe_, flag);
     }
+
+    void PutDomStorageEnabled(bool flag) override
+    {
+        storage_ = flag;
+        ark_wpe_set_storage(wpe_, flag);
+    }
+    bool IsDomStorageEnabled() override { return storage_; }
+
+    void PutImageLoadingAllowed(bool flag) override { images_ = flag; ApplyImages(); }
+    bool IsImageLoadingAllowed() override { return images_; }
+    void PutLoadImageFromNetworkDisabled(bool flag) override { networkImagesDisabled_ = flag; ApplyImages(); }
+    bool IsLoadImageFromNetworkDisabled() override { return networkImagesDisabled_; }
+
+    void PutDefaultFontSize(int size) override { fontSize_ = std::clamp(size, 1, 512); ApplyFonts(); }
+    int DefaultFontSize() override { return fontSize_; }
+    void PutDefaultFixedFontSize(int size) override { fixedSize_ = std::clamp(size, 1, 512); ApplyFonts(); }
+    int DefaultFixedFontSize() override { return fixedSize_; }
+    void PutDefaultTextEncodingFormat(const std::string& charset) override
+    {
+        if (charset.empty())
+            return;
+        charset_ = charset;
+        ark_wpe_set_charset(wpe_, charset_.c_str());
+    }
+    std::string DefaultTextEncodingFormat() override { return charset_; }
+
+    void PutZoomingForTextFactor(int factor) override
+    {
+        textZoom_ = std::clamp(factor, 10, 500);
+        ApplyFonts();
+    }
+    int ZoomingForTextFactor() override { return textZoom_; }
 
     void PutZoomingFunctionEnabled(bool enabled) override { zoomEnabled_ = enabled; }
     bool ZoomingfunctionEnabled() override { return zoomEnabled_; }
@@ -65,11 +107,104 @@ public:
     }
 
 private:
+    void ApplyImages() { ark_wpe_set_images(wpe_, images_ && !networkImagesDisabled_); }
+    void ApplyFonts()
+    {
+        ark_wpe_set_fonts(wpe_, std::max(1, fontSize_ * textZoom_ / 100),
+            std::max(1, fixedSize_ * textZoom_ / 100));
+    }
+    bool storage_ = true;
+    bool images_ = true;
+    bool networkImagesDisabled_ = false;
+    int fontSize_ = 16;
+    int fixedSize_ = 13;
+    int textZoom_ = 100;
+    std::string charset_ = "UTF-8";
     ArkWpe* wpe_ = nullptr;
     bool zoomEnabled_ = true;
     bool javascript_ = false;
     std::string userAgent_;
 };
+
+std::string QuoteJs(const std::string& value)
+{
+    const char hex[] = "0123456789abcdef";
+    std::string out = "\"";
+    for (unsigned char ch : value) {
+        if (ch == '"' || ch == '\\') {
+            out += '\\';
+            out += static_cast<char>(ch);
+        } else if (ch < 0x20) {
+            out += "\\u00";
+            out += hex[ch >> 4];
+            out += hex[ch & 15];
+        } else {
+            out += static_cast<char>(ch);
+        }
+    }
+    return out + "\"";
+}
+
+std::shared_ptr<NWebValue> ReadValue(JSCValue* value, unsigned depth = 0)
+{
+    using Type = NWebValue::Type;
+    if (!value || depth > 16 || jsc_value_is_null(value) || jsc_value_is_undefined(value))
+        return std::make_shared<NWebValue>();
+    if (jsc_value_is_boolean(value))
+        return std::make_shared<NWebValue>(static_cast<bool>(jsc_value_to_boolean(value)));
+    if (jsc_value_is_number(value))
+        return std::make_shared<NWebValue>(static_cast<double>(jsc_value_to_double(value)));
+    if (jsc_value_is_string(value)) {
+        char* text = jsc_value_to_string(value);
+        auto result = std::make_shared<NWebValue>(std::string(text ? text : ""));
+        g_free(text);
+        return result;
+    }
+    if (jsc_value_is_array(value)) {
+        JSCValue* length = jsc_value_object_get_property(value, "length");
+        int count = length ? jsc_value_to_int32(length) : 0;
+        if (length) g_object_unref(length);
+        std::vector<NWebValue> items;
+        for (int i = 0; i < std::clamp(count, 0, 4096); ++i) {
+            JSCValue* item = jsc_value_object_get_property_at_index(value, i);
+            auto converted = ReadValue(item, depth + 1);
+            if (item) g_object_unref(item);
+            items.emplace_back(*converted);
+        }
+        return std::make_shared<NWebValue>(std::move(items));
+    }
+    if (jsc_value_is_object(value)) {
+        std::map<std::string, NWebValue> items;
+        char** keys = jsc_value_object_enumerate_properties(value);
+        for (unsigned i = 0; keys && keys[i] && i < 4096; ++i) {
+            JSCValue* item = jsc_value_object_get_property(value, keys[i]);
+            auto converted = ReadValue(item, depth + 1);
+            if (item) g_object_unref(item);
+            items.emplace(keys[i], *converted);
+        }
+        g_strfreev(keys);
+        return std::make_shared<NWebValue>(std::move(items));
+    }
+    return std::make_shared<NWebValue>(Type::NONE);
+}
+
+std::string ReadString(JSCValue* object, const char* key)
+{
+    JSCValue* value = jsc_value_object_get_property(object, key);
+    char* text = value && jsc_value_is_string(value) ? jsc_value_to_string(value) : nullptr;
+    std::string result = text ? text : "";
+    g_free(text);
+    if (value) g_object_unref(value);
+    return result;
+}
+
+double ReadNumber(JSCValue* object, const char* key)
+{
+    JSCValue* value = jsc_value_object_get_property(object, key);
+    double result = value && jsc_value_is_number(value) ? jsc_value_to_double(value) : 0;
+    if (value) g_object_unref(value);
+    return std::isfinite(result) ? result : 0;
+}
 
 class Web : public NWebStub {
 public:
@@ -86,6 +221,12 @@ public:
     {
         wpe_ = ark_wpe_create([](void* data, int event, const char* uri) {
             auto self = std::static_pointer_cast<Web>(static_cast<Web*>(data)->shared_from_this());
+            if (event == 0) {
+                self->height_ = 0;
+                self->progress_ = 0;
+                self->scrollX_ = 0;
+                self->scrollY_ = 0;
+            }
             auto handler = self->handler_;
             if (!handler) {
                 return;
@@ -103,6 +244,8 @@ public:
         ark_wpe_set_notify(wpe_, [](void* data, ArkWpeNotification kind, int value,
             const char* text, const char* uri) {
             auto self = std::static_pointer_cast<Web>(static_cast<Web*>(data)->shared_from_this());
+            if (kind == ARK_WPE_LOAD_PROGRESS)
+                self->progress_ = value;
             auto handler = self->handler_;
             if (!handler) {
                 return;
@@ -125,6 +268,12 @@ public:
             if (callback)
                 callback->OnFindResultReceived(active, count, done != 0);
         });
+        if (!ark_wpe_set_message_callback(wpe_, [](void* data, void* value) {
+            auto self = std::static_pointer_cast<Web>(static_cast<Web*>(data)->shared_from_this());
+            self->HandleMessage(static_cast<JSCValue*>(value));
+        })) {
+            ARKWEB_LOGI("WPE script messages unavailable");
+        }
         preference_->Attach(wpe_);
         if (info) {
             frameCallback_ = info->GetOutputFrameCallback();
@@ -244,6 +393,8 @@ public:
         frameCallback_.reset();
         handler_.reset();
         findCallback_.reset();
+        jsCallback_.reset();
+        proxies_.clear();
         if (onDestroy_) {
             auto callback = std::move(onDestroy_);
             callback(id_);
@@ -286,6 +437,46 @@ public:
                 (*callback)->OnReceiveValue(message);
             }
         }, request);
+    }
+
+    void GetScrollOffset(float* x, float* y) override
+    {
+        if (x) *x = static_cast<float>(scrollX_);
+        if (y) *y = static_cast<float>(scrollY_);
+    }
+
+    int ContentHeight() override { return height_; }
+    int PageLoadProgress() override { return progress_; }
+    float Scale() override { return static_cast<float>(ark_wpe_get_zoom(wpe_)); }
+
+    void RegisterArkJSfunction(const std::string& name, const std::vector<std::string>& methods,
+        const int32_t id) override
+    {
+        auto& entry = proxies_[name];
+        entry.id = id;
+        entry.methods = std::set<std::string>(methods.begin(), methods.end());
+        UpdateBridge();
+    }
+
+    void UnregisterArkJSfunction(const std::string& name, const std::vector<std::string>& methods) override
+    {
+        auto it = proxies_.find(name);
+        if (it == proxies_.end())
+            return;
+        if (methods.empty())
+            proxies_.erase(it);
+        else {
+            for (const auto& method : methods)
+                it->second.methods.erase(method);
+            if (it->second.methods.empty())
+                proxies_.erase(it);
+        }
+        UpdateBridge();
+    }
+
+    void SetNWebJavaScriptResultCallBack(std::shared_ptr<NWebJavaScriptResultCallBack> callback) override
+    {
+        jsCallback_ = std::move(callback);
     }
 
     void PutFindCallback(std::shared_ptr<NWebFindCallback> callback) override
@@ -398,6 +589,74 @@ public:
     }
 
 private:
+    struct Proxy {
+        int32_t id = 0;
+        std::set<std::string> methods;
+    };
+
+    void UpdateBridge()
+    {
+        // Replace only objects installed by this bridge in the current document.
+        std::string script = "(() => { const old = globalThis.__arkwebProxyNames || [];"
+            " for (const n of old) { try { delete globalThis[n]; } catch (_) {} }"
+            " const names = []; globalThis.__arkwebProxyNames = names;";
+        for (const auto& item : proxies_) {
+            script += "{const n=" + QuoteJs(item.first) + ";const obj=Object.create(null);";
+            for (const auto& method : item.second.methods) {
+                script += "obj[" + QuoteJs(method) + "]=(...args)=>{"
+                    "window.webkit.messageHandlers.arkweb.postMessage({kind:'call',name:n,method:"
+                    + QuoteJs(method) + ",args});};";
+            }
+            script += "try { Object.defineProperty(globalThis,n,{value:obj,configurable:true}); names.push(n); } catch (_) {} }";
+        }
+        script += "})();";
+        ark_wpe_set_bridge_script(wpe_, script.c_str());
+    }
+
+    void HandleMessage(JSCValue* value)
+    {
+        if (!value || !jsc_value_is_object(value))
+            return;
+        auto kind = ReadString(value, "kind");
+        if (kind == "metrics") {
+            double height = ReadNumber(value, "height");
+            height_ = static_cast<int>(std::clamp(height, 0.0, static_cast<double>(INT_MAX)));
+            double x = ReadNumber(value, "x"), y = ReadNumber(value, "y");
+            if (x != scrollX_ || y != scrollY_) {
+                scrollX_ = x;
+                scrollY_ = y;
+                auto handler = handler_;
+                if (handler)
+                    handler->OnScroll(x, y);
+            }
+            return;
+        }
+        if (kind != "call")
+            return;
+        auto name = ReadString(value, "name"), method = ReadString(value, "method");
+        auto it = proxies_.find(name);
+        auto callback = jsCallback_;
+        if (!callback || it == proxies_.end() || !it->second.methods.count(method))
+            return;
+        int32_t id = it->second.id;
+        JSCValue* args = jsc_value_object_get_property(value, "args");
+        auto list = ReadValue(args);
+        if (args) g_object_unref(args);
+        std::vector<std::shared_ptr<NWebValue>> values;
+        if (list->IsList()) {
+            for (const auto& item : list->GetListValue())
+                values.push_back(std::make_shared<NWebValue>(item));
+        }
+        // WPE postMessage is asynchronous. The return value is not sent to the page.
+        callback->GetJavaScriptResult(std::move(values), method, name, 0, id);
+    }
+
+    int height_ = 0;
+    int progress_ = 0;
+    double scrollX_ = 0, scrollY_ = 0;
+    std::map<std::string, Proxy> proxies_;
+    std::shared_ptr<NWebJavaScriptResultCallBack> jsCallback_;
+
     void SuspendInput()
     {
         ark_wpe_reset_input(wpe_);
