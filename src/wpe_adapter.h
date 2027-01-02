@@ -34,6 +34,10 @@ void ark_wpe_execute_javascript(ArkWpe *, const char *code, ArkWpeJsResult, void
 void ark_wpe_stop(ArkWpe *);
 const char *ark_wpe_get_uri(ArkWpe *);
 const char *ark_wpe_get_title(ArkWpe *);
+int ark_wpe_can_go_forward(ArkWpe *);
+void ark_wpe_go_forward(ArkWpe *);
+int ark_wpe_can_go_steps(ArkWpe *, int steps);
+void ark_wpe_go_steps(ArkWpe *, int steps);
 void ark_wpe_reload(ArkWpe *);
 int ark_wpe_can_go_back(ArkWpe *);
 void ark_wpe_go_back(ArkWpe *);

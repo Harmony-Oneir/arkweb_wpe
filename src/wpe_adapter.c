@@ -582,6 +582,39 @@ const char *ark_wpe_get_title(ArkWpe *a)
     return a ? webkit_web_view_get_title(a->web) : NULL;
 }
 
+int ark_wpe_can_go_forward(ArkWpe *a)
+{
+    return a && webkit_web_view_can_go_forward(a->web);
+}
+
+void ark_wpe_go_forward(ArkWpe *a)
+{
+    if (a && webkit_web_view_can_go_forward(a->web))
+        webkit_web_view_go_forward(a->web);
+}
+
+static WebKitBackForwardListItem *history_item(ArkWpe *a, int steps)
+{
+    if (!a)
+        return NULL;
+    WebKitBackForwardList *list = webkit_web_view_get_back_forward_list(a->web);
+    return list ? webkit_back_forward_list_get_nth_item(list, steps) : NULL;
+}
+
+int ark_wpe_can_go_steps(ArkWpe *a, int steps)
+{
+    return history_item(a, steps) != NULL;
+}
+
+void ark_wpe_go_steps(ArkWpe *a, int steps)
+{
+    if (!steps)
+        return;
+    WebKitBackForwardListItem *item = history_item(a, steps);
+    if (item)
+        webkit_web_view_go_to_back_forward_list_item(a->web, item);
+}
+
 void ark_wpe_reload(ArkWpe *a)
 {
     if (a)

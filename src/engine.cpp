@@ -244,6 +244,11 @@ public:
         return title ? title : "";
     }
 
+    void NavigateForward() override { ark_wpe_go_forward(wpe_); }
+    bool IsNavigateForwardAllowed() override { return ark_wpe_can_go_forward(wpe_) != 0; }
+    bool CanNavigateBackOrForward(int steps) override { return ark_wpe_can_go_steps(wpe_, steps) != 0; }
+    void NavigateBackOrForward(int steps) override { ark_wpe_go_steps(wpe_, steps); }
+
     void Reload() override { ark_wpe_reload(wpe_); }
     void OnNavigateBack() override { NavigateBack(); }
     void NavigateBack() override { ark_wpe_go_back(wpe_); }
