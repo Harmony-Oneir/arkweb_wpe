@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -41,6 +42,8 @@ void ark_wpe_go_steps(ArkWpe *, int steps);
 void ark_wpe_reload(ArkWpe *);
 int ark_wpe_can_go_back(ArkWpe *);
 void ark_wpe_go_back(ArkWpe *);
+int ark_wpe_load_data(ArkWpe *, const char *data, size_t size, const char *mime_type,
+    const char *encoding, const char *base_url, const char *history_url);
 void ark_wpe_load(ArkWpe *, const char *uri);
 void ark_wpe_resize(ArkWpe *, uint32_t width, uint32_t height);
 int ark_wpe_focus(ArkWpe *, int focused);

@@ -298,6 +298,19 @@ public:
     void NavigateBack() override { ark_wpe_go_back(wpe_); }
     bool IsNavigatebackwardAllowed() override { return ark_wpe_can_go_back(wpe_) != 0; }
 
+    int LoadWithData(const std::string& data, const std::string& mimeType,
+        const std::string& encoding) override
+    {
+        return LoadWithDataAndBaseUrl("", data, mimeType, encoding, "");
+    }
+
+    int LoadWithDataAndBaseUrl(const std::string& baseUrl, const std::string& data,
+        const std::string& mimeType, const std::string& encoding, const std::string& historyUrl) override
+    {
+        return ark_wpe_load_data(wpe_, data.data(), data.size(), mimeType.c_str(),
+            encoding.c_str(), baseUrl.c_str(), historyUrl.c_str());
+    }
+
     int Load(const std::string& url) override
     {
         if (!wpe_) {

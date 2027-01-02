@@ -632,6 +632,64 @@ void ark_wpe_go_back(ArkWpe *a)
         webkit_web_view_go_back(a->web);
 }
 
+static gboolean valid_base64(const char *data, size_t size)
+{
+    size_t symbols = 0;
+    unsigned int padding = 0;
+    for (size_t i = 0; i < size; ++i) {
+        unsigned char ch = (unsigned char)data[i];
+        if (g_ascii_isspace(ch))
+            continue;
+        ++symbols;
+        if (ch == '=') {
+            if (++padding > 2)
+                return FALSE;
+        } else if (padding || !(g_ascii_isalnum(ch) || ch == '+' || ch == '/'))
+            return FALSE;
+    }
+    return symbols % 4 == 0;
+}
+
+int ark_wpe_load_data(ArkWpe *a, const char *data, size_t size, const char *mime_type,
+    const char *encoding, const char *base_url, const char *history_url)
+{
+    if (!a || !data)
+        return -1;
+    /* WebKit's load_bytes has no independent history URL. */
+    if (history_url && *history_url &&
+        !(g_str_equal(history_url, "about:blank") && (!base_url || !*base_url)))
+        return -1;
+
+    const char *mime = mime_type && *mime_type ? mime_type : NULL;
+    const char *base = base_url && *base_url ? base_url : NULL;
+    const char *charset = encoding && *encoding ? encoding : NULL;
+    GBytes *bytes = NULL;
+    if (charset && !g_ascii_strcasecmp(charset, "base64")) {
+        if (!valid_base64(data, size))
+            return -1;
+        char *encoded = g_strndup(data, size);
+        gsize decoded_size = 0;
+        guchar *decoded = g_base64_decode(encoded, &decoded_size);
+        g_free(encoded);
+        bytes = g_bytes_new_take(decoded, decoded_size);
+        charset = NULL; /* WebKit defaults to UTF-8. */
+    } else if (size)
+        bytes = g_bytes_new(data, size);
+
+    if (!bytes || !g_bytes_get_size(bytes)) {
+        if (bytes)
+            g_bytes_unref(bytes);
+        /* This WebKit version rejects zero-length GBytes. */
+        if (mime && g_ascii_strcasecmp(mime, "text/html"))
+            return -1;
+        webkit_web_view_load_html(a->web, "", base);
+        return 0;
+    }
+    webkit_web_view_load_bytes(a->web, bytes, mime, charset, base);
+    g_bytes_unref(bytes);
+    return 0;
+}
+
 void ark_wpe_load(ArkWpe *a, const char *uri)
 {
     if (a && uri)
