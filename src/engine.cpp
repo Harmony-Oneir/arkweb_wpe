@@ -4,6 +4,8 @@
 // порядке система вызывает.
 
 #include <atomic>
+#include <cmath>
+#include <algorithm>
 #include <memory>
 #include <map>
 #include <mutex>
@@ -44,6 +46,9 @@ public:
         ark_wpe_set_javascript(wpe_, flag);
     }
 
+    void PutZoomingFunctionEnabled(bool enabled) override { zoomEnabled_ = enabled; }
+    bool ZoomingfunctionEnabled() override { return zoomEnabled_; }
+
     bool IsJavaScriptAllowed() override { return javascript_; }
 
     void PutUserAgent(const std::string& ua) override
@@ -60,6 +65,7 @@ public:
 
 private:
     ArkWpe* wpe_ = nullptr;
+    bool zoomEnabled_ = true;
     bool javascript_ = false;
     std::string userAgent_;
 };
@@ -272,6 +278,27 @@ public:
                 (*callback)->OnReceiveValue(message);
             }
         }, request);
+    }
+
+    int Zoom(float factor) override
+    {
+        if (!wpe_ || !preference_->ZoomingfunctionEnabled() || !std::isfinite(factor)
+            || factor < 0.01f || factor > 100.0f)
+            return -1;
+        ark_wpe_set_zoom(wpe_, factor);
+        return 0;
+    }
+
+    int ZoomIn() override
+    {
+        double current = ark_wpe_get_zoom(wpe_);
+        return Zoom(static_cast<float>(std::min(100.0, current * 1.2)));
+    }
+
+    int ZoomOut() override
+    {
+        double current = ark_wpe_get_zoom(wpe_);
+        return Zoom(static_cast<float>(std::max(0.01, current / 1.2)));
     }
 
     void ScrollTo(float x, float y) override

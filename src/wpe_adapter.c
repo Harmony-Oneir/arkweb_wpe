@@ -784,3 +784,14 @@ void ark_wpe_destroy(ArkWpe *a)
     g_object_unref(a->web);
     g_free(a);
 }
+
+void ark_wpe_set_zoom(ArkWpe *a, double factor)
+{
+    if (a && isfinite(factor) && factor >= 0.01 && factor <= 100.0)
+        webkit_web_view_set_zoom_level(a->web, factor);
+}
+
+double ark_wpe_get_zoom(ArkWpe *a)
+{
+    return a ? webkit_web_view_get_zoom_level(a->web) : 1.0;
+}

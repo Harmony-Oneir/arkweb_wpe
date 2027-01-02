@@ -27,6 +27,8 @@ void ark_wpe_mouse(ArkWpe *, int x, int y, int button, int action, int count);
 void ark_wpe_wheel(ArkWpe *, double x, double y, double delta_x, double delta_y);
 int ark_wpe_key(ArkWpe *, int32_t key_code, int32_t action);
 void ark_wpe_reset_input(ArkWpe *);
+void ark_wpe_set_zoom(ArkWpe *, double factor);
+double ark_wpe_get_zoom(ArkWpe *);
 void ark_wpe_set_javascript(ArkWpe *, int enabled);
 void ark_wpe_set_user_agent(ArkWpe *, const char *user_agent);
 const char *ark_wpe_get_user_agent(ArkWpe *);
