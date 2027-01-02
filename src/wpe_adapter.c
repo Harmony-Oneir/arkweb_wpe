@@ -565,6 +565,23 @@ void ark_wpe_execute_javascript(ArkWpe *a, const char *code, ArkWpeJsResult call
     webkit_web_view_evaluate_javascript(a->web, code, -1, NULL, NULL, NULL, javascript_finished, request);
 }
 
+void ark_wpe_stop(ArkWpe *a)
+{
+    if (a)
+        webkit_web_view_stop_loading(a->web);
+}
+
+/* Returned strings belong to WebKit and may be NULL. */
+const char *ark_wpe_get_uri(ArkWpe *a)
+{
+    return a ? webkit_web_view_get_uri(a->web) : NULL;
+}
+
+const char *ark_wpe_get_title(ArkWpe *a)
+{
+    return a ? webkit_web_view_get_title(a->web) : NULL;
+}
+
 void ark_wpe_reload(ArkWpe *a)
 {
     if (a)

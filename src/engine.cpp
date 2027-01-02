@@ -230,6 +230,20 @@ public:
         }, request);
     }
 
+    void Stop() override { ark_wpe_stop(wpe_); }
+
+    std::string GetUrl() override
+    {
+        const char* uri = ark_wpe_get_uri(wpe_);
+        return uri ? uri : "";
+    }
+
+    std::string Title() override
+    {
+        const char* title = ark_wpe_get_title(wpe_);
+        return title ? title : "";
+    }
+
     void Reload() override { ark_wpe_reload(wpe_); }
     void OnNavigateBack() override { NavigateBack(); }
     void NavigateBack() override { ark_wpe_go_back(wpe_); }
