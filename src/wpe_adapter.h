@@ -32,6 +32,13 @@ void ark_wpe_set_user_agent(ArkWpe *, const char *user_agent);
 const char *ark_wpe_get_user_agent(ArkWpe *);
 typedef void (*ArkWpeJsResult)(void *data, const char *json, const char *error);
 void ark_wpe_execute_javascript(ArkWpe *, const char *code, ArkWpeJsResult, void *data);
+typedef enum {
+    ARK_WPE_SCROLL_TO,
+    ARK_WPE_SCROLL_BY,
+    ARK_WPE_PAGE_UP,
+    ARK_WPE_PAGE_DOWN
+} ArkWpeScrollType;
+void ark_wpe_scroll(ArkWpe *, ArkWpeScrollType, double x, double y, int edge);
 void ark_wpe_stop(ArkWpe *);
 const char *ark_wpe_get_uri(ArkWpe *);
 const char *ark_wpe_get_title(ArkWpe *);

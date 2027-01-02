@@ -4,6 +4,7 @@
 #include <jsc/jsc.h>
 #include <wpe/headless/wpe-headless.h>
 #include <limits.h>
+#include <math.h>
 #include <string.h>
 #include <poll.h>
 
@@ -563,6 +564,49 @@ void ark_wpe_execute_javascript(ArkWpe *a, const char *code, ArkWpeJsResult call
     request->callback = callback;
     request->data = data;
     webkit_web_view_evaluate_javascript(a->web, code, -1, NULL, NULL, NULL, javascript_finished, request);
+}
+
+void ark_wpe_scroll(ArkWpe *a, ArkWpeScrollType type, double x, double y, int edge)
+{
+    if (!a || !isfinite(x) || !isfinite(y))
+        return;
+    WebKitSettings *settings = webkit_web_view_get_settings(a->web);
+    if (!settings || !webkit_settings_get_enable_javascript(settings)) {
+        g_debug("ArkWeb: programmatic scrolling requires JavaScript");
+        return;
+    }
+
+    const char *script = NULL;
+    char *allocated = NULL;
+    char xbuf[G_ASCII_DTOSTR_BUF_SIZE], ybuf[G_ASCII_DTOSTR_BUF_SIZE];
+    switch (type) {
+    case ARK_WPE_SCROLL_TO:
+    case ARK_WPE_SCROLL_BY:
+        g_ascii_dtostr(xbuf, sizeof(xbuf), x);
+        g_ascii_dtostr(ybuf, sizeof(ybuf), y);
+        allocated = g_strdup_printf("window.%s({left:%s,top:%s,behavior:'instant'})",
+            type == ARK_WPE_SCROLL_TO ? "scrollTo" : "scrollBy", xbuf, ybuf);
+        script = allocated;
+        break;
+    case ARK_WPE_PAGE_UP:
+        script = edge
+            ? "window.scrollTo({left:window.scrollX,top:0,behavior:'instant'})"
+            : "window.scrollBy({left:0,top:-window.innerHeight,behavior:'instant'})";
+        break;
+    case ARK_WPE_PAGE_DOWN:
+        script = edge
+            ? "window.scrollTo({left:window.scrollX,top:(document.scrollingElement || document.documentElement).scrollHeight,behavior:'instant'})"
+            : "window.scrollBy({left:0,top:window.innerHeight,behavior:'instant'})";
+        break;
+    default:
+        return;
+    }
+
+    /* A separate script world keeps page scripts from replacing these functions. */
+    ArkWpeJsRequest *request = g_new0(ArkWpeJsRequest, 1);
+    webkit_web_view_evaluate_javascript(a->web, script, -1, "arkweb-scroll", NULL,
+        NULL, javascript_finished, request);
+    g_free(allocated);
 }
 
 void ark_wpe_stop(ArkWpe *a)

@@ -274,6 +274,26 @@ public:
         }, request);
     }
 
+    void ScrollTo(float x, float y) override
+    {
+        ark_wpe_scroll(wpe_, ARK_WPE_SCROLL_TO, x, y, 0);
+    }
+
+    void ScrollBy(float deltaX, float deltaY) override
+    {
+        ark_wpe_scroll(wpe_, ARK_WPE_SCROLL_BY, deltaX, deltaY, 0);
+    }
+
+    void PageUp(bool top) override
+    {
+        ark_wpe_scroll(wpe_, ARK_WPE_PAGE_UP, 0, 0, top);
+    }
+
+    void PageDown(bool bottom) override
+    {
+        ark_wpe_scroll(wpe_, ARK_WPE_PAGE_DOWN, 0, 0, bottom);
+    }
+
     void Stop() override { ark_wpe_stop(wpe_); }
 
     std::string GetUrl() override
