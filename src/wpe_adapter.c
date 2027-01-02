@@ -2,6 +2,8 @@
 #include <wpe/webkit.h>
 #include <wpe/wpe-platform.h>
 #include <jsc/jsc.h>
+#include <gio/gio.h>
+#include "notes_rawfiles.h"
 #include <wpe/headless/wpe-headless.h>
 #include <limits.h>
 #include <math.h>
@@ -225,6 +227,47 @@ static void setup_content(ArkWpe *a)
     webkit_user_content_manager_add_script(a->content, a->metrics_script);
 }
 
+/* The embedded files are a test fixture for Notes, not an application resource manager. */
+static void notes_resource_request(WebKitURISchemeRequest *request, gpointer data)
+{
+    (void)data;
+    const char *uri = webkit_uri_scheme_request_get_uri(request);
+    const char *prefix = "resource://rawfile/";
+    char *name = NULL;
+    if (uri && g_str_has_prefix(uri, prefix)) {
+        const char *start = uri + strlen(prefix);
+        gsize length = strcspn(start, "?#");
+        char *encoded = g_strndup(start, length);
+        name = g_uri_unescape_string(encoded, NULL);
+        g_free(encoded);
+    }
+    if (name) {
+        for (gsize i = 0; i < G_N_ELEMENTS(notes_rawfiles); ++i) {
+            const NotesRawFile *file = &notes_rawfiles[i];
+            if (strcmp(name, file->name))
+                continue;
+            GInputStream *stream = g_memory_input_stream_new_from_data(file->data, file->size, NULL);
+            webkit_uri_scheme_request_finish(request, stream, (gint64)file->size, file->mime);
+            g_object_unref(stream);
+            g_free(name);
+            return;
+        }
+    }
+    g_free(name);
+    GError *error = g_error_new_literal(G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "Raw resource not found");
+    webkit_uri_scheme_request_finish_error(request, error);
+    g_error_free(error);
+}
+
+static void register_notes_resources(WebKitWebView *web)
+{
+    WebKitWebContext *context = webkit_web_view_get_context(web);
+    if (!context || g_object_get_data(G_OBJECT(context), "arkweb-notes-resource-registered"))
+        return;
+    webkit_web_context_register_uri_scheme(context, "resource", notes_resource_request, NULL, NULL);
+    g_object_set_data(G_OBJECT(context), "arkweb-notes-resource-registered", GINT_TO_POINTER(1));
+}
+
 ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data)
 {
     WPEDisplay *display = wpe_display_headless_new();
@@ -241,6 +284,7 @@ ArkWpe *ark_wpe_create(ArkWpeEvent event, void *data)
         g_free(a);
         return NULL;
     }
+    register_notes_resources(a->web);
     a->event = event;
     a->data = data;
     a->last_progress = -1;
