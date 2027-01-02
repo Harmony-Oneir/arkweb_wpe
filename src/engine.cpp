@@ -170,13 +170,57 @@ public:
         return ark_wpe_key(wpe_, keyCode, keyAction) != 0;
     }
 
+    void OnFocus(const FocusReason&) override
+    {
+        focusRequested_ = true;
+        UpdateVisibility();
+    }
+
+    void OnBlur(const BlurReason&) override
+    {
+        focusRequested_ = false;
+        SuspendInput();
+        UpdateVisibility();
+    }
+
     void OnPause() override
     {
-        ark_wpe_reset_input(wpe_);
-        ark_wpe_touch_cancel(wpe_);
-        ark_wpe_visible(wpe_, 0);
+        paused_ = true;
+        SuspendInput();
+        UpdateVisibility();
     }
-    void OnContinue() override { ark_wpe_visible(wpe_, 1); }
+
+    void OnContinue() override
+    {
+        paused_ = false;
+        UpdateVisibility();
+    }
+
+    void OnOccluded() override
+    {
+        occluded_ = true;
+        SuspendInput();
+        UpdateVisibility();
+    }
+
+    void OnUnoccluded() override
+    {
+        occluded_ = false;
+        UpdateVisibility();
+    }
+
+    void OnWebviewHide() override
+    {
+        hidden_ = true;
+        SuspendInput();
+        UpdateVisibility();
+    }
+
+    void OnWebviewShow() override
+    {
+        hidden_ = false;
+        UpdateVisibility();
+    }
 
     void OnDestroy() override
     {
@@ -269,6 +313,29 @@ public:
     }
 
 private:
+    void SuspendInput()
+    {
+        ark_wpe_reset_input(wpe_);
+        ark_wpe_touch_cancel(wpe_);
+    }
+
+    void UpdateVisibility()
+    {
+        bool visible = !paused_ && !occluded_ && !hidden_;
+        if (focusApplied_ && (!visible || !focusRequested_)) {
+            ark_wpe_focus(wpe_, 0);
+            focusApplied_ = false;
+        }
+        ark_wpe_visible(wpe_, visible);
+        if (visible && focusRequested_ && !focusApplied_)
+            focusApplied_ = ark_wpe_focus(wpe_, 1) != 0;
+    }
+
+    bool paused_ = false;
+    bool occluded_ = false;
+    bool hidden_ = false;
+    bool focusRequested_ = false;
+    bool focusApplied_ = false;
     std::shared_ptr<NWebOutputFrameCallback> frameCallback_;
     ArkWpe* wpe_ = nullptr;
     unsigned int id_;

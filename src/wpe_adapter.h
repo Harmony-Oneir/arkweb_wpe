@@ -43,6 +43,7 @@ int ark_wpe_can_go_back(ArkWpe *);
 void ark_wpe_go_back(ArkWpe *);
 void ark_wpe_load(ArkWpe *, const char *uri);
 void ark_wpe_resize(ArkWpe *, uint32_t width, uint32_t height);
+int ark_wpe_focus(ArkWpe *, int focused);
 void ark_wpe_visible(ArkWpe *, int visible);
 void ark_wpe_destroy(ArkWpe *);
 #ifdef __cplusplus

@@ -647,6 +647,20 @@ void ark_wpe_resize(ArkWpe *a, uint32_t width, uint32_t height)
         wpe_view_resized(view, (int)width, (int)height);
 }
 
+int ark_wpe_focus(ArkWpe *a, int focused)
+{
+    if (!a)
+        return 0;
+    WPEView *view = webkit_web_view_get_wpe_view(a->web);
+    if (!view)
+        return 0;
+    if (focused)
+        wpe_view_focus_in(view);
+    else
+        wpe_view_focus_out(view);
+    return 1;
+}
+
 void ark_wpe_visible(ArkWpe *a, int visible)
 {
     if (!a)
